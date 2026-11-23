@@ -10,10 +10,16 @@ import (
 // nbinom (size and prob, or size and mu), wilcox and signrank, and of ptukey and
 // qtukey, over ordinary values, non-integer arguments, the parameter edges (0,
 // negative, Inf, NA, NaN) and the flags log, lower.tail and log.p. The first
-// line is "# family". Ordinary values end in "# libm" (compared within --ulp
-// units in the last place after rounding to nine digits); edge calls are
-// compared after rounding to six digits. The Tukey calls are rounded to three
-// digits: R's qtukey is a secant iteration good to about 1e-4.
+// line is "# family". Every call ends in "# libm": compared within --ulp (4)
+// units in the last place after rounding to nine digits (edge calls: six). The
+// tolerance is there because R's own signif() is off by a unit in the last place
+// at extreme exponents (signif(9.33264e-302, 6) differs from the correctly
+// rounded decimal), not because the distributions are loose. The Tukey calls are
+// rounded to three digits: R's qtukey is a secant iteration good to about 1e-4.
+// Narrowed on purpose (README, divergences): the tails of a log.p quantile are
+// at most e^-20 because R's qhyper slack of about 2e-13 swamps smaller ones, the
+// wilcox m and n are scalar because R's vector call answers garbage, and qtukey
+// is fuzzed without nranges because R answers NaN for many nranges > 1.
 
 var fuzzFams27 = []fuzzFam{
 	{"binom", [][2][]string{
@@ -150,8 +156,10 @@ func fuzzTukey(r *rand.Rand) string {
 		return "# tukey\nsignif(ptukey(" + q + ", " + nm + ", " + df + nr + flags + "), 3) # tukey"
 	}
 	p := pick([]string{"0.01", "0.1", "0.5", "0.9", "0.95", "0.99"})
+	// R's qtukey secant iteration answers NaN ("convergence failed") for many
+	// nranges > 1, so the quantile is fuzzed with the default nranges only
+	nr = ""
 	if logp {
-		nr = "" // R's secant iteration fails to converge for some (log p, nranges)
 		p = pick([]string{"-0.05", "-0.5", "-3"})
 	}
 	// R's quantile is a secant iteration good to 1e-4, so the answer is compared

@@ -539,13 +539,20 @@ func valNbinom(ctx *distCtx, kind distKind, x float64, row []float64, lower, log
 			}
 			return 0
 		}
+		if kind == kindD && x != 0 && size == 0 && mode == 1 && mu == 0 {
+			return math.NaN() // observed: dnbinom(2, 0, mu = 0)
+		}
 		return discOn(ctx, kind, x, atomDist{0}, lower, logp)
 	}
 	if inf {
-		// an infinite size or mean: the density is 0, the distribution function
-		// is NaN, and the quantile is NaN except at the probabilities 0 and 1
+		// an infinite size or mean: the density is 0 (with the warning for a
+		// non-integer x), the distribution function is NaN, and the quantile is
+		// NaN except at the probabilities 0 and 1
 		switch kind {
 		case kindD:
+			if nonint(x) {
+				ctx.warnf("non-integer x = %f", x)
+			}
 			return d0(logp)
 		case kindQ:
 			if v, done := qEndsOf(0, math.Inf(1), x, lower, logp); done {
@@ -672,6 +679,9 @@ func rankValue(kind distKind, x float64, d discDist, deg int, lower, logp bool) 
 		return d.PMF(x)
 	case kindP:
 		return discP(x, d, lower, logp)
+	}
+	if logp && math.IsInf(x, -1) {
+		return math.NaN() // observed: R answers NaN at log p = -Inf, in either tail
 	}
 	return discQ(d, 0, float64(deg), x, lower, logp, fuzzRank, [3]float64{})
 }
