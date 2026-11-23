@@ -76,9 +76,9 @@ func ddDiv(a, b dd) dd {
 
 // ddMulF is a * f for a float64 f.
 func ddMulF(a dd, f float64) dd {
-	p := f * a.hi
+	p := float64(f * a.hi)
 	e := math.FMA(f, a.hi, -p)
-	e += f * a.lo
+	e += float64(f * a.lo)
 	s, t := fastTwoSum(p, e)
 	return dd{s, t}
 }

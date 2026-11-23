@@ -172,7 +172,8 @@ func valTukey(ctx *distCtx, kind distKind, x float64, row []float64, lower, logp
 		return math.NaN()
 	}
 	if kind == kindQ && math.IsInf(m, 1) {
-		return math.NaN() // R: "convergence failed in 'qtukey'"
+		ctx.warnf("convergence failed in 'qtukey'")
+		return math.NaN()
 	}
 	if ctx != nil && ctx.interrupt != nil {
 		ctx.interrupt()
