@@ -1,6 +1,7 @@
 package eval
 
 import (
+	"fmt"
 	"math"
 	"slices"
 	"strings"
@@ -79,6 +80,37 @@ type family struct {
 	build func(p []float64) (dist, bool)
 	// fix, when not nil, rewrites the argument values (gamma: rate and scale).
 	fix func(s *Session, c *callInfo, a []Value, cols [][]float64) [][]float64
+	// val, when not nil, answers one d, p or q itself (the discrete families of
+	// slice 27, whose rules of integrality and warnings differ per function).
+	val func(ctx *distCtx, kind distKind, x float64, row []float64, lower, logp bool) float64
+}
+
+// distCtx is the state of one call: the warning sink and the distributions
+// already built for a parameter row (a vector of x with one parameter row, the
+// usual case, builds the table of wilcox or signrank once).
+type distCtx struct {
+	warn  func(msg string)
+	nwarn int
+	memo  map[[3]float64]any
+	// fail raises an R error, interrupt checks the time limit and the context
+	fail      func(msg string)
+	interrupt func()
+}
+
+// failf raises an R error (it does not return when fail is set).
+func (c *distCtx) failf(format string, a ...any) {
+	if c != nil && c.fail != nil {
+		c.fail(fmt.Sprintf(format, a...))
+	}
+}
+
+// warnf passes a warning on, at most 50 per call as R keeps no more.
+func (c *distCtx) warnf(format string, a ...any) {
+	if c == nil || c.warn == nil || c.nwarn >= 50 {
+		return
+	}
+	c.nwarn++
+	c.warn(fmt.Sprintf(format, a...))
 }
 
 // qEnds holds, for the families whose quantile R answers at the probabilities 0
@@ -952,6 +984,11 @@ func (s *Session) distCall(c *callInfo, f *family, kind distKind) Value {
 	out := make([]float64, n)
 	row := make([]float64, len(pcols))
 	nan := false
+	ctx := &distCtx{
+		warn:      func(msg string) { s.warningf(c.call, "%s", msg) },
+		fail:      func(msg string) { s.errorf(c.call, "%s", msg) },
+		interrupt: s.checkInterrupt,
+	}
 	for i := range out {
 		if i&1023 == 0 {
 			s.checkInterrupt()
@@ -971,7 +1008,7 @@ func (s *Session) distCall(c *callInfo, f *family, kind distKind) Value {
 			out[i] = math.NaN()
 			continue
 		}
-		out[i] = f.value(kind, x, row, lower, logp)
+		out[i] = f.valueCtx(ctx, kind, x, row, lower, logp)
 		if math.IsNaN(out[i]) {
 			nan = true
 		}
@@ -1027,6 +1064,12 @@ func paramValue(f *family, vals []Value, j int) Value {
 		}
 		return vals[1]
 	}
+	if f.name == "nbinom" && j == 1 {
+		if vals[2] != nil {
+			return vals[2]
+		}
+		return vals[1]
+	}
 	if j < len(vals) {
 		return vals[j]
 	}
@@ -1035,6 +1078,13 @@ func paramValue(f *family, vals []Value, j int) Value {
 
 // value is one d, p or q (no NaN argument).
 func (f *family) value(kind distKind, x float64, row []float64, lower, logp bool) float64 {
+	return f.valueCtx(nil, kind, x, row, lower, logp)
+}
+
+func (f *family) valueCtx(ctx *distCtx, kind distKind, x float64, row []float64, lower, logp bool) float64 {
+	if f.val != nil {
+		return f.val(ctx, kind, x, row, lower, logp)
+	}
 	d, ok := f.build(row)
 	if !ok {
 		if e, has := qEnds[f.name]; has && kind == kindQ {
