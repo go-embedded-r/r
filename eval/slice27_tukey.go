@@ -15,9 +15,12 @@ import "math"
 // infinite df the answer is W(q)^m. Both integrals are composite Gauss-Legendre
 // (16 points per panel) over ranges that hold all but 1e-17 of the mass.
 //
-// Bound (README): the lower tail has an absolute error below 1e-11 for
-// k <= 100 and 2 <= nu; the upper tail is 1 - P, so its relative error grows as
-// it shrinks (an absolute error of 1e-11 as well). The quantile solves
+// Bound (README), measured in slice27_tukey_test.go against closed forms (two
+// means: a normal or Student t, 320-bit oracle): absolute error 5.2e-15 for
+// nu in 2..Inf and q in 0.1..6, asserted below 1e-11. For k > 2 there is no
+// closed form, the same quadrature applies and the round trip qtukey/ptukey
+// is asserted to 1e-10; the upper tail is 1 - P, so its relative error grows
+// as it shrinks (the same absolute error). The quantile solves
 // P(q) = p to a relative 1e-12 in q, where R's secant iteration stops at 1e-4:
 // the two agree to about four digits.
 
