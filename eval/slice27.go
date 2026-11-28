@@ -83,10 +83,6 @@ func discD(ctx *distCtx, x float64, d discDist, logp bool) float64 {
 		return d0(logp)
 	}
 	x = math.RoundToEven(x)
-	lo, hi := d.Support()
-	if math.IsInf(x, 0) || x < lo || x > hi {
-		return d0(logp)
-	}
 	if logp {
 		return d.LogPMF(x)
 	}
@@ -374,9 +370,6 @@ func valBinom(ctx *distCtx, kind distKind, x float64, row []float64, lower, logp
 
 func valPois(ctx *distCtx, kind distKind, x float64, row []float64, lower, logp bool) float64 {
 	mu := row[0]
-	if mu < 0 || math.IsNaN(mu) {
-		return math.NaN()
-	}
 	if math.IsInf(mu, 1) {
 		switch kind {
 		case kindD:
@@ -387,9 +380,6 @@ func valPois(ctx *distCtx, kind distKind, x float64, row []float64, lower, logp 
 		return math.NaN()
 	}
 	d, ok := memoDist(ctx, row, func() (discDist, bool) {
-		if mu == 0 {
-			return atomDist{0}, true
-		}
 		pd, err := stats.NewPoisson(mu, 0)
 		return pd, err == nil
 	})
@@ -414,13 +404,7 @@ func valPois(ctx *distCtx, kind distKind, x float64, row []float64, lower, logp 
 
 func valGeom(ctx *distCtx, kind distKind, x float64, row []float64, lower, logp bool) float64 {
 	p := row[0]
-	if !(p > 0 && p <= 1) {
-		return math.NaN()
-	}
 	d, ok := memoDist(ctx, row, func() (discDist, bool) {
-		if p == 1 {
-			return atomDist{0}, true
-		}
 		g, err := stats.NewGeometric(p, -1)
 		return g, err == nil
 	})
@@ -445,18 +429,8 @@ func qgeom(p, prob float64, lower, logp bool) float64 {
 	if prob == 1 {
 		return 0
 	}
-	var zero, one bool
-	if logp {
-		zero, one = math.IsInf(p, -1), p == 0
-	} else {
-		zero, one = p == 0, p == 1
-	}
-	if lower && zero || !lower && one {
-		return 0
-	}
-	if lower && one || !lower && zero {
-		return math.Inf(1)
-	}
+	// the end points need no case of their own: log 0 and log1p(-1) are -Inf, and
+	// the division and the clamp below turn them into 0 and Inf
 	var lc float64 // log of the upper tail probability 1 - p
 	switch {
 	case lower && !logp:
@@ -523,9 +497,6 @@ func valNbinom(ctx *distCtx, kind distKind, x float64, row []float64, lower, log
 		}
 	} else {
 		mu = par
-		if mu < 0 || size < 0 {
-			return math.NaN()
-		}
 	}
 	if mode == 1 && math.IsInf(size, 1) {
 		return valPois(ctx, kind, x, []float64{mu}, lower, logp)
@@ -670,9 +641,6 @@ func rankValue(kind distKind, x float64, d discDist, deg int, lower, logp bool) 
 			return d0(logp)
 		}
 		x = math.RoundToEven(x)
-		if x < 0 || x > float64(deg) || math.IsInf(x, 0) {
-			return d0(logp)
-		}
 		if logp {
 			return d.LogPMF(x)
 		}

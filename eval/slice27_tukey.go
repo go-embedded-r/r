@@ -134,11 +134,11 @@ func solveMono(P func(float64) float64, p float64) float64 {
 	tukeyP := func(q, _, _, _ float64) float64 { return P(q) }
 	const k, nu, m = 0.0, 0.0, 0.0
 	lo, hi := 0.0, 4.0
-	for tukeyP(hi, k, nu, m) < p {
+	for i := 0; i < 18 && tukeyP(hi, k, nu, m) < p; i++ {
 		lo, hi = hi, hi*2
-		if hi > 1e6 {
-			return math.Inf(1)
-		}
+	}
+	if tukeyP(hi, k, nu, m) < p {
+		return math.Inf(1)
 	}
 	// bisection with a secant step (Illinois) on the monotone P
 	flo, fhi := tukeyP(lo, k, nu, m)-p, tukeyP(hi, k, nu, m)-p
