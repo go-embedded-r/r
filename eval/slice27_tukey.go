@@ -86,10 +86,8 @@ func tukeyW(w float64, k float64) float64 {
 	lo := -9.0
 	panels := 18
 	f := func(z float64) float64 {
+		// d is >= 0 for w > 0, and log 0 = -Inf makes the term 0
 		d := stdNormCDF(z) - stdNormCDF(z-w)
-		if d <= 0 {
-			return 0
-		}
 		return math.Exp(-0.5*z*z - 0.5*math.Log(2*math.Pi) + (k-1)*math.Log(d))
 	}
 	return math.Min(1, k*gl(f, lo, hi, panels))
@@ -98,9 +96,6 @@ func tukeyW(w float64, k float64) float64 {
 // tukeyP is P(Q <= q) for k means, nu degrees of freedom (nu = Inf allowed),
 // m ranges.
 func tukeyP(q, k, nu, m float64) float64 {
-	if q <= 0 {
-		return 0
-	}
 	if math.IsInf(q, 1) {
 		return 1
 	}
@@ -122,9 +117,6 @@ func tukeyP(q, k, nu, m float64) float64 {
 		panels = 10
 	}
 	g := func(s float64) float64 {
-		if s <= 0 {
-			return 0
-		}
 		lf := c + (nu-1)*math.Log(s) - nu*s*s/2
 		return math.Exp(lf) * math.Pow(tukeyW(q*s, k), m)
 	}
@@ -133,6 +125,14 @@ func tukeyP(q, k, nu, m float64) float64 {
 
 // tukeyQ solves tukeyP(q) = p for 0 < p < 1.
 func tukeyQ(p, k, nu, m float64) float64 {
+	return solveMono(func(q float64) float64 { return tukeyP(q, k, nu, m) }, p)
+}
+
+// solveMono solves P(q) = p for an increasing P from 0 to at most 1 (Inf when
+// P stays below p up to 1e6).
+func solveMono(P func(float64) float64, p float64) float64 {
+	tukeyP := func(q, _, _, _ float64) float64 { return P(q) }
+	const k, nu, m = 0.0, 0.0, 0.0
 	lo, hi := 0.0, 4.0
 	for tukeyP(hi, k, nu, m) < p {
 		lo, hi = hi, hi*2
@@ -182,9 +182,6 @@ func valTukey(ctx *distCtx, kind distKind, x float64, row []float64, lower, logp
 		ctx.interrupt()
 	}
 	if kind == kindP {
-		if math.IsNaN(x) {
-			return math.NaN()
-		}
 		p := tukeyP(x, k, nu, m)
 		switch {
 		case lower && !logp:

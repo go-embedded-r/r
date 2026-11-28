@@ -318,7 +318,7 @@ func fixNbinom(s *Session, c *callInfo, a []Value, cols [][]float64) [][]float64
 // intParam is a size parameter that must be an integer: ok false when it is
 // not (or is too large for go-statistics).
 func intParam(x float64) (int64, bool) {
-	if nonint(x) || x < 0 || x > maxInt {
+	if math.IsNaN(x) || nonint(x) || x < 0 || x > maxInt {
 		return 0, false
 	}
 	return int64(math.RoundToEven(x)), true
