@@ -496,6 +496,9 @@ func valNbinom(ctx *distCtx, kind distKind, x float64, row []float64, lower, log
 		}
 	} else {
 		mu = par
+		if mu < 0 || size < 0 {
+			return math.NaN()
+		}
 	}
 	if mode == 1 && math.IsInf(size, 1) {
 		return valPois(ctx, kind, x, []float64{mu}, lower, logp)
