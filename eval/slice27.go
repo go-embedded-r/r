@@ -344,7 +344,9 @@ func valBinom(ctx *distCtx, kind distKind, x float64, row []float64, lower, logp
 	if n > maxInt {
 		return math.NaN()
 	}
-	d, ok := memoDist(ctx, row, func() (discDist, bool) {
+	// n and p are checked above, so the constructor cannot refuse them (a NaN p
+	// gives a distribution whose values are NaN)
+	d, _ := memoDist(ctx, row, func() (discDist, bool) {
 		switch {
 		case n == 0 || p == 0:
 			return atomDist{0}, true
@@ -354,9 +356,6 @@ func valBinom(ctx *distCtx, kind distKind, x float64, row []float64, lower, logp
 		b, err := stats.NewBinomial(int64(n), p, 0)
 		return b, err == nil
 	})
-	if !ok {
-		return math.NaN()
-	}
 	switch kind {
 	case kindD:
 		return discD(ctx, x, d, logp)
