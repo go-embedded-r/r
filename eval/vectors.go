@@ -1014,7 +1014,6 @@ func init() {
 			s.errorf(c.call, "argument \"arg\" is missing, with no default")
 		}
 		var choices Value
-		identicalToDefault := false
 		if chE != nil {
 			choices = s.eval(chE, c.env)
 		} else {
@@ -1036,9 +1035,6 @@ func init() {
 				s.errorf(c.call, "no default choices for '%s'", sym.Name)
 			}
 			choices = s.eval(def, c.env)
-			if s.isMissingArg(sym, c.env) {
-				identicalToDefault = true
-			}
 		}
 		arg := s.eval(argE, c.env)
 		cs, ok := choices.(*String)
@@ -1053,7 +1049,7 @@ func init() {
 			s.errorf(c.call, "'arg' must be NULL or a character vector")
 		}
 		if !several {
-			if identicalToDefault || s.identical(arg, choices) {
+			if s.identical(arg, choices) {
 				return &String{V: []Str{cs.V[0]}}
 			}
 			if len(as.V) != 1 {
