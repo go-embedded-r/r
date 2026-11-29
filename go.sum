@@ -5,8 +5,6 @@ github.com/go-embedded-r/tre v0.1.3 h1:MuHk9dLUO51F6kr7j8mnu01bUMVBmOpVlrmO16qOb
 github.com/go-embedded-r/tre v0.1.3/go.mod h1:UN9RKw3VLEJpNmxPO+4JRTediME4pYay0iWFUMY2SUc=
 github.com/go-ndarray/ndarray v0.46.0 h1:yKAaV7P2ZyzAL68wRGMbcGbXbwNicE4od7RejluQ088=
 github.com/go-ndarray/ndarray v0.46.0/go.mod h1:RwzukOi5C/TwFEKjZfQ56S8duTpiFDWVfw9QqrzUdZo=
-github.com/go-numerics/optimize v0.6.0 h1:7QjTy+M+PclufHFwIo5PrxReU397BvX0ys/ZIJ+kkSo=
-github.com/go-numerics/optimize v0.6.0/go.mod h1:b5Fg+NuuCKViOXQLzfgBhxd0thmAjt6lREE8EDFVyQ8=
 github.com/go-numerics/optimize v0.9.0 h1:Dn4pcEBzvG4RlhGF7syVKqv2YaIljQdImJJxZtIFUPg=
 github.com/go-numerics/optimize v0.9.0/go.mod h1:ZcXzpl9kM1GY+Ud+dgXHW1Gp1huyBnrsi0ZaIECCg4M=
 github.com/go-numerics/special v0.21.0 h1:NO6Jle08l/Vg6DH0+/poFPPwTdRZ9O8o8cZ+LsvYBs0=

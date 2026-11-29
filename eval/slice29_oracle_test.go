@@ -195,7 +195,7 @@ func TestSlice29PolyrootBound(t *testing.T) {
 		for i, c := range coef {
 			a[i] = complex(c, 0)
 		}
-		roots, msg := polyRoots(a, func() {})
+		roots, msg := polyRoots(a, func() {}, maxRootIter)
 		if msg != "" || len(roots) != len(coef)-1 {
 			t.Fatalf("%s: %d roots, %q", name, len(roots), msg)
 		}

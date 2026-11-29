@@ -84,10 +84,6 @@ type bracketTrack struct {
 }
 
 func (b *bracketTrack) see(x, fx float64) {
-	lo, hi := math.Min(b.xa, b.xb), math.Max(b.xa, b.xb)
-	if x <= lo || x >= hi {
-		return
-	}
 	if fx == 0 {
 		// a root hit exactly: the other end is the one where |f| is larger,
 		// which is the end R reports the distance to
@@ -221,7 +217,7 @@ func init() {
 				s.errorf(call, "invalid polynomial coefficient")
 			}
 		}
-		roots, err := polyRoots(z, s.checkInterrupt)
+		roots, err := polyRoots(z, s.checkInterrupt, maxRootIter)
 		if err != "" {
 			s.errorf(call, "%s", err)
 		}
@@ -232,7 +228,7 @@ func init() {
 // polyRoots answers the roots of the polynomial with coefficients a in
 // increasing order (a[0] + a[1] x + ...), the degree being the position of
 // the last non-zero one. The second result is an error message, or empty.
-func polyRoots(a []complex128, tick func()) ([]complex128, string) {
+func polyRoots(a []complex128, tick func(), maxIter int) ([]complex128, string) {
 	n := len(a)
 	for n > 0 && a[n-1] == 0 {
 		n--
@@ -263,7 +259,7 @@ func polyRoots(a []complex128, tick func()) ([]complex128, string) {
 	z := startingPoints(a)
 	conv := make([]bool, deg)
 	ok := false
-	for it := 0; it < maxRootIter && !ok; it++ {
+	for it := 0; it < maxIter && !ok; it++ {
 		tick()
 		ok = true
 		for i := range z {
@@ -304,18 +300,8 @@ func polyRoots(a []complex128, tick func()) ([]complex128, string) {
 	if !ok {
 		return nil, "root finding code failed"
 	}
-	for _, v := range z {
-		if !finite(real(v)) || !finite(imag(v)) {
-			return nil, "root finding code failed"
-		}
-	}
-	key := func(v complex128) float64 {
-		m := cmplx.Abs(v)
-		if m == 0 {
-			return math.Inf(-1)
-		}
-		return math.Round(math.Log(m) * 1e9)
-	}
+	// a root of exactly 0 has the key -Inf and sorts first
+	key := func(v complex128) float64 { return math.Round(math.Log(cmplx.Abs(v)) * 1e9) }
 	sort.SliceStable(z, func(i, j int) bool {
 		ki, kj := key(z[i]), key(z[j])
 		if ki != kj {
