@@ -3,6 +3,7 @@ package eval
 import (
 	"math"
 	"math/big"
+	"runtime"
 	"testing"
 )
 
@@ -301,6 +302,12 @@ func TestSlice26Bounds(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			if testing.Short() {
 				t.Skip("series oracles at 320 bits")
+			}
+			// the 320-bit oracles are math/big code, 46 s of the 208 s of this
+			// package under wazero; the bound is a property of the arithmetic of
+			// go-statistics, which the native lanes (amd64, arm64, 386) hold
+			if runtime.GOARCH == "wasm" {
+				t.Skipf("%s: 320-bit series oracles are too slow under wasm; the bound is checked natively", name)
 			}
 			f := familyOf(name)
 			bt := boundTable[name]
