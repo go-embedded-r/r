@@ -2,6 +2,7 @@ package eval
 
 import (
 	"math"
+	"runtime"
 	"testing"
 
 	"github.com/go-statistics/stats"
@@ -17,6 +18,14 @@ func TestSlice28HyperQuantileMatchesSearch(t *testing.T) {
 	cases := []law{{3e9, 2e9, 1e9}, {1e9, 5e9, 3e9}, {1e5, 3e9, 2e9}, {40, 2e9, 1e9}, {2e9, 40, 1e9}}
 	probs := []float64{1e-300, 1e-200, 1e-13, 1e-8, 0.001, 0.2, 0.5, 0.9, 0.999999, 1 - 1e-13, 1 - 1e-16, 0, 1, -1, 2, math.NaN()}
 	logs := []float64{-800, -700, -30, -1, -1e-9, 0, -math.MaxFloat64, math.Inf(-1), 1, math.NaN()}
+	// Under WebAssembly this search is the slowest test of the package and the
+	// suite sits near the CI timeout (a main run timed out at 10 minutes): the
+	// native run holds all the cases, the wasm run one law and one guess (two laws and two guesses took 56 s
+	// under wazero on an arm64 laptop, so the full test is estimated at 280 s).
+	wasm := runtime.GOOS == "wasip1" || runtime.GOOS == "js"
+	if wasm {
+		cases = cases[:1]
+	}
 	for _, c := range cases {
 		h, err := stats.NewHypergeometric(int64(c.m+c.n), int64(c.m), int64(c.k), 0)
 		if err != nil {
@@ -26,6 +35,9 @@ func TestSlice28HyperQuantileMatchesSearch(t *testing.T) {
 		// guess parameters: the true ones, a law with the mean at either end of the
 		// support, and a law with a mean 1e4 sd away
 		guesses := []law{c, {c.k, c.n + c.m, c.k}, {1, c.n + c.m, 1}, {c.m, c.n, c.k / 2}}
+		if wasm {
+			guesses = guesses[:1]
+		}
 		for gi, g := range guesses {
 			for _, lower := range []bool{true, false} {
 				check := func(p float64, logp bool) {
