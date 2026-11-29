@@ -50,6 +50,35 @@ func TestSlice27Bombs(t *testing.T) {
 			t.Errorf("extreme parameters took %v", d)
 		}
 	})
+	t.Run("qhyper is bounded", func(t *testing.T) {
+		// past the limit on the standard deviation the quantile is refused, as an
+		// R-style error and before any sum (the cost of one distribution function
+		// is O(sd): 1.7 s at N = 2e15 and 40 times that on 32-bit)
+		s := small()
+		const lim = "its standard deviation"
+		t0 := time.Now()
+		refused(t, s, `qhyper(0.5, 1e15, 1e15, 1e15)`, lim, "too large")
+		refused(t, s, `qhyper(0.5, 2e15, 2e15, 2e15, lower.tail = FALSE)`, lim, "too large")
+		refused(t, s, `qhyper(-1, 1e14, 1e14, 1e14, log.p = TRUE)`, lim, "too large")
+		if d := time.Since(t0); d > time.Second {
+			t.Errorf("refusals took %v", d)
+		}
+		// just under the limit it is answered after O(1) distribution functions,
+		// and the answer is the median at the mean
+		t0 = time.Now()
+		res, err := s.Eval(`qhyper(0.5, 2e12, 2e12, 2e12); qhyper(0.1, 2e12, 2e12, 2e12, lower.tail = FALSE)`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Logf("%s in %v", res.Output, time.Since(t0))
+		if d := time.Since(t0); d > 20*time.Second {
+			t.Errorf("a quantile under the limit took %v", d)
+		}
+		res, err = s.Eval(`q <- qhyper(0.5, 2e12, 2e12, 2e12); p <- phyper(q, 2e12, 2e12, 2e12); p2 <- phyper(q - 1, 2e12, 2e12, 2e12); c(q == 1e12, p >= 0.5, p2 < 0.5)`)
+		if err != nil || res.Output != "[1] TRUE TRUE TRUE\n" {
+			t.Fatalf("%v %q", err, res.Output)
+		}
+	})
 	t.Run("results that do not fit", func(t *testing.T) {
 		s := small()
 		const refusal = "cannot allocate vector"

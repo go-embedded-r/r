@@ -475,7 +475,103 @@ func valHyper(ctx *distCtx, kind distKind, x float64, row []float64, lower, logp
 		return discP(x, d, lower, logp)
 	}
 	lo, hi := d.Support()
+	if m+n > hyperStepN {
+		// one distribution function costs O(sd) terms, so the search is bounded in
+		// the number of evaluations (hyperQuantile) and refused past a limit on sd
+		if sd := hyperSD(m, n, k); sd > hyperMaxSD {
+			ctx.failf("cannot compute qhyper(m = %s, n = %s, k = %s): its standard deviation %s exceeds the limit %s of this build",
+				cG(m), cG(n), cG(k), cG(sd), cG(hyperMaxSD))
+			return math.NaN()
+		}
+		return hyperQuantile(d, m, n, k, lo, hi, x, lower, logp)
+	}
 	return discQ(d, lo, hi, x, lower, logp, fuzzHyp, [3]float64{})
+}
+
+// The quantile of a large hypergeometric law. A distribution function sums
+// O(sd) terms of the mass, 40 ms at sd = 2.5e5 (N = 1e12) and 1.7 s at sd = 1e7
+// (N = 2e15), and on 32-bit targets it is much slower still: the walk from a
+// Cornish-Fisher guess therefore evaluates it once and moves by single masses
+// (a few hundred at most) before it falls back to a search that evaluates it
+// O(log distance) times, and a law with sd above hyperMaxSD (N about 4e12 at
+// k = N / 2) is refused with an error, a divergence from R recorded in the
+// README.
+const (
+	hyperStepN  = 1e9
+	hyperMaxSD  = 1 << 19
+	hyperBudget = 256
+)
+
+// hyperSD is the standard deviation of the hypergeometric law (m white, n black,
+// k drawn).
+func hyperSD(m, n, k float64) float64 {
+	nn := m + n
+	if nn < 2 {
+		return 0
+	}
+	return math.Sqrt(k * (m / nn) * (n / nn) * (nn - k) / (nn - 1))
+}
+
+// hyperQuantile answers for the law d, whose parameters m, n and k also give the
+// guess (a test passes others to push the guess away).
+func hyperQuantile(d discDist, m, n, k, lo, hi, p float64, lower, logp bool) float64 {
+	pl := p
+	if logp {
+		pl = math.Exp(p)
+	}
+	if !(pl > 0 && pl < 1) {
+		// the ends, an invalid probability, and a log probability below -745 that
+		// has no linear form (the far tail sums a few terms): the general search
+		return discQ(d, lo, hi, p, lower, logp, fuzzHyp, [3]float64{})
+	}
+	nn := m + n
+	mean := k * m / nn
+	sd := hyperSD(m, n, k)
+	skew := 0.0
+	if nn > 2 && sd > 0 {
+		skew = (nn - 2*m) * math.Sqrt(nn-1) * (nn - 2*k) / (math.Sqrt(k*m*n*(nn-k)) * (nn - 2))
+	}
+	z := math.Max(-40, math.Min(40, normQuantile(p, lower, logp)))
+	guess := math.RoundToEven(mean + sd*(z+skew*(z*z-1)/6))
+	guess = math.Min(math.Max(guess, lo), hi)
+	pp := pl * (1 - fuzzHyp)
+	if !lower {
+		pp = pl * (1 + fuzzHyp)
+	}
+	reach := func(v float64) bool { return v >= pp }
+	val := d.CDF
+	down := func(v, j float64) float64 { return v - d.PMF(j) } // value at j - 1
+	up := func(v, j float64) float64 { return v + d.PMF(j+1) } // value at j + 1
+	if !lower {
+		reach = func(v float64) bool { return v <= pp }
+		val = d.SF
+		down, up = func(v, j float64) float64 { return v + d.PMF(j) }, func(v, j float64) float64 { return v - d.PMF(j+1) }
+	}
+	ok := func(j float64) bool { return reach(val(j)) }
+	j := guess
+	v := val(j)
+	if reach(v) {
+		for i := 0; i < hyperBudget; i++ {
+			if j <= lo {
+				return lo
+			}
+			nv := down(v, j)
+			if !reach(nv) {
+				return j
+			}
+			v, j = nv, j-1
+		}
+	} else {
+		// no guard at hi: the distribution function there is 1 and the survival
+		// function 0, which reach every threshold in (0, 1)
+		for i := 0; i < hyperBudget; i++ {
+			j, v = j+1, up(v, j)
+			if reach(v) {
+				return j
+			}
+		}
+	}
+	return searchSmallest(ok, j, lo, hi)
 }
 
 func valNbinom(ctx *distCtx, kind distKind, x float64, row []float64, lower, logp bool) float64 {
