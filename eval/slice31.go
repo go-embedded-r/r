@@ -7,18 +7,16 @@ import (
 	integrate "github.com/go-numerics/integrate"
 )
 
-// Slice 31 (M4): integrate, bound to go-numerics/integrate v0.4.0 Quad
+// Slice 31 (M4): integrate, bound to go-numerics/integrate v0.5.0 QuadBatch
 // (QUADPACK's QAGS on finite ranges, QAGI on infinite ones). The argument
 // handling, the messages and the print method are R code in
 // eval/baselib/slice31a.R, written from ?integrate.
 //
-// R calls the integrand with a vector of nodes (21 for a finite range, 15 for
-// an infinite one). Quad takes a scalar integrand, so each node is a call with
-// a vector of length one, and the first call is preceded by one probe with a
-// vector of the rule's length so that an integrand that is not vectorised is
-// refused as R refuses it. QuadVec, released in the same version, is a
-// vector-valued integrand (several components at one node) without the
-// epsilon extrapolation or the QUADPACK diagnostics, so it does not serve.
+// R calls the integrand with a vector of nodes per rule application (21 for a
+// finite range, 15 for a half-infinite one); QuadBatch hands over exactly
+// those nodes, in the original x, and the integrand is called once with each
+// vector. On (-Inf, Inf) QuadBatch passes 30 nodes (the 15 and their mirror
+// images) in one call where R passes 15 in two.
 
 // maxIntegrateLimit bounds 'subdivisions': Quad allocates a few float64 per
 // subinterval.
@@ -29,11 +27,9 @@ const maxIntegrateLimit = 1 << 20
 type integrandFail struct{ code int }
 
 type integrand struct {
-	s      *Session
-	fn     Value
-	probed bool
-	nodes  int
-	calls  int
+	s     *Session
+	fn    Value
+	calls int
 }
 
 // values reads one result of the integrand: the length, then the type, then
@@ -62,19 +58,15 @@ func (g *integrand) values(r Value, want int) []float64 {
 	return d
 }
 
-func (g *integrand) eval(x float64) float64 {
+// eval is one call of the integrand with the nodes of one rule application,
+// as R makes it: a fresh vector (the caller reuses xs), answered by a vector of
+// the same length.
+func (g *integrand) eval(xs, ys []float64) {
 	g.s.checkInterrupt()
-	if !g.probed {
-		g.probed = true
-		xs := make([]float64, g.nodes)
-		for i := range xs {
-			xs[i] = x
-		}
-		g.calls++
-		g.values(g.s.callFunction(g.fn, []Value{&Double{V: xs}}), g.nodes)
-	}
 	g.calls++
-	return g.values(g.s.callFunction(g.fn, []Value{&Double{V: []float64{x}}}), 1)[0]
+	arg := make([]float64, len(xs))
+	copy(arg, xs)
+	copy(ys, g.values(g.s.callFunction(g.fn, []Value{&Double{V: arg}}), len(xs)))
 }
 
 func init() {
@@ -92,11 +84,7 @@ func init() {
 		if math.IsNaN(lo) || math.IsNaN(hi) {
 			s.errorf(call, "a limit is NA or NaN")
 		}
-		nodes := 21
-		if math.IsInf(lo, 0) || math.IsInf(hi, 0) {
-			nodes = 15
-		}
-		g := &integrand{s: s, fn: c.args[0], nodes: nodes}
+		g := &integrand{s: s, fn: c.args[0]}
 		rel, abs := firstNumber(c.args[4]), firstNumber(c.args[5])
 		opts := &integrate.QuadOptions{EpsRel: rel, EpsAbs: abs, Limit: limit}
 		// Quad switches a criterion off with a negative tolerance; R's zero is
@@ -120,7 +108,7 @@ func init() {
 					code = f.code
 				}
 			}()
-			res, err = integrate.Quad(g.eval, lo, hi, opts)
+			res, err = integrate.QuadBatch(g.eval, lo, hi, opts)
 		}()
 		if code == 0 && err != nil {
 			var qe *integrate.QuadError
