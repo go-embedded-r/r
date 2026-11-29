@@ -48,10 +48,21 @@ paste(n == z$iter + 3, z$iter,
  paste(round(Im(polyroot(c(1, 0, 1))), 6), collapse = ","),
  paste(round(Mod(polyroot(c(-2, 3, 0, 0, 1))), 4), collapse = ","),
  length(polyroot(5)), length(polyroot(c(0, 0, 0))), length(polyroot(c(7, 0))),
- tryCatch({ set.seed(1); length(polyroot(runif(1500))) }, error = function(e) conditionMessage(e)),
  tryCatch(length(polyroot(c(1e308, 1e308, 1e308))), error = function(e) conditionMessage(e)))`)
-	want := "TRUE 6 1,2,3,4 1,-1 0.618,1.4142,1.4142,1.618 0 0 0 1499 root finding code failed"
+	want := "TRUE 6 1,2,3,4 1,-1 0.618,1.4142,1.4142,1.618 0 0 0 root finding code failed"
 	if got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+// The documented divergence on a polynomial of degree 1499, which R cannot solve.
+// It runs natively only: with the compensated Horner scheme of optimize v0.16.1
+// it took 40 s on the wasip1 runner against the session's limit of 30 s.
+func TestSlice29LargePolyroot(t *testing.T) {
+	skipOnWasm(t)
+	s := eval.NewSession(eval.Options{Timeout: 30 * time.Second})
+	got := evalString(t, s, `paste(tryCatch({ set.seed(1); length(polyroot(runif(1500))) }, error = function(e) conditionMessage(e)))`)
+	if want := "1499"; got != want {
 		t.Errorf("got %q, want %q", got, want)
 	}
 }
