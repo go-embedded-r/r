@@ -71,8 +71,15 @@ func mtSgenrand(seed uint32) (key [mtWords]uint32) {
 	return key
 }
 
+// rngSetState is MT19937.SetState, a variable so a test can make it refuse.
+var rngSetState = func(g *random.MT19937, st random.MT19937State) error { return g.SetState(st) }
+
 func rngSeed(g *random.MT19937, seed uint32) {
-	g.SetState(random.MT19937State{Key: mtScramble(seed), Pos: mtWords})
+	// the position is mtWords, inside the generator's [0, 624]: a refusal here
+	// is a bug in this file, not an input
+	if err := rngSetState(g, random.MT19937State{Key: mtScramble(seed), Pos: mtWords}); err != nil {
+		panic("rngSeed: " + err.Error())
+	}
 }
 
 func rngClockSeed() uint32 {
@@ -132,7 +139,11 @@ func (s *Session) rngLoad(g *random.MT19937, v Value, call *Lang) bool {
 	default: // 0, 624 and anything beyond 625 regenerate
 		st.Pos = mtWords
 	}
-	g.SetState(st)
+	// st.Pos is normalised above into [1, 624]; a refusal is a bug, and is
+	// reported as an R error rather than left to corrupt a stream
+	if err := rngSetState(g, st); err != nil {
+		s.errorf(call, "'.Random.seed' could not be loaded: %s", err.Error())
+	}
 	s.setRngKinds(int((tmp%10000)/100), int(tmp/10000))
 	return true
 }
