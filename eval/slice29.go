@@ -1,9 +1,8 @@
 package eval
 
 import (
+	"context"
 	"math"
-	"math/cmplx"
-	"sort"
 
 	optimize "github.com/go-numerics/optimize"
 )
@@ -13,19 +12,14 @@ import (
 // optimize and uniroot bind go-numerics/optimize (Fminbound and Brentq, both
 // Brent 1973, the method ?optimize and ?uniroot cite) and add R's conventions
 // around them in eval/baselib/slice29a.R: the argument checks, the result
-// lists, extendInt. polyroot has no library to bind (docs/m4-plan.md section
-// 4), so the roots come from the Ehrlich-Aberth iteration started on the
-// circles of the Newton polygon (Bini 1996); ?polyroot cites Jenkins and
-// Traub (1972), whose iterates differ, so only the roots are compared, never
-// their order or the rounding noise in their imaginary parts (README).
+// lists, extendInt. polyroot binds optimize's PolyrootContext (v0.16.0, an
+// Ehrlich-Aberth iteration; ?polyroot cites Jenkins and Traub (1972), whose
+// iterates differ, so the roots are compared within a bound, never the rounding
+// noise in their imaginary parts) with R's order for conjugates (README).
 
-const (
-	// maxPolyDegree bounds the work of polyroot: a sweep of the iteration
-	// costs the square of the degree.
-	maxPolyDegree = 2000
-	// maxRootIter bounds the sweeps of the iteration of polyroot.
-	maxRootIter = 500
-)
+// maxPolyDegree bounds the work of polyroot: a sweep of the iteration costs the
+// square of the degree.
+const maxPolyDegree = 2000
 
 // scalarObjective calls the R function fn at x and reads its value as
 // ?optimize and ?uniroot read it: one number, with a non-finite value
@@ -217,8 +211,11 @@ func init() {
 				s.errorf(call, "invalid polynomial coefficient")
 			}
 		}
-		roots, err := polyRoots(z, s.checkInterrupt, maxRootIter)
+		ctx, cancel := s.interruptContext()
+		defer cancel()
+		roots, err := polyRoots(ctx, z)
 		if err != "" {
+			s.checkInterrupt() // a cancelled or timed-out evaluation ends here, with its own message
 			s.errorf(call, "%s", err)
 		}
 		return &Complex{V: roots}
@@ -227,8 +224,10 @@ func init() {
 
 // polyRoots answers the roots of the polynomial with coefficients a in
 // increasing order (a[0] + a[1] x + ...), the degree being the position of
-// the last non-zero one. The second result is an error message, or empty.
-func polyRoots(a []complex128, tick func(), maxIter int) ([]complex128, string) {
+// the last non-zero one, by go-numerics/optimize PolyrootContext (v0.16.0)
+// with R's order for conjugates. The second result is an error message, or
+// empty; a done context is reported by its own message.
+func polyRoots(ctx context.Context, a []complex128) ([]complex128, string) {
 	n := len(a)
 	for n > 0 && a[n-1] == 0 {
 		n--
@@ -256,111 +255,12 @@ func polyRoots(a []complex128, tick func(), maxIter int) ([]complex128, string) 
 	case 1:
 		return append(roots, -a[0]/a[1]), ""
 	}
-	z := startingPoints(a)
-	conv := make([]bool, deg)
-	ok := false
-	for it := 0; it < maxIter && !ok; it++ {
-		tick()
-		ok = true
-		for i := range z {
-			if conv[i] {
-				continue
-			}
-			p, dp, ap := hornerBoth(a, z[i])
-			if math.IsNaN(real(p)) || math.IsInf(ap, 0) {
-				return nil, "root finding code failed"
-			}
-			if cmplx.Abs(p) <= 2.220446049250313e-16*ap {
-				conv[i] = true
-				continue
-			}
-			ok = false
-			var sum complex128
-			for j := range z {
-				if j != i {
-					if d := z[i] - z[j]; d != 0 {
-						sum += 1 / d
-					}
-				}
-			}
-			if dp == 0 {
-				z[i] += complex(1e-3*(1+cmplx.Abs(z[i])), 1e-3)
-				continue
-			}
-			r := p / dp
-			step := r / (1 - r*sum)
-			z[i] -= step
-			// a step below the rounding of z itself cannot improve it, even
-			// when p(z) stays above the rounding of its own evaluation
-			if cmplx.Abs(step) <= 4*2.220446049250313e-16*cmplx.Abs(z[i]) {
-				conv[i] = true
-			}
+	z, err := optimize.PolyrootContext(ctx, a, &optimize.PolyrootOptions{ConjugateOrder: optimize.PositiveImagFirst})
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err().Error()
 		}
-	}
-	if !ok {
 		return nil, "root finding code failed"
 	}
-	// a root of exactly 0 has the key -Inf and sorts first
-	key := func(v complex128) float64 { return math.Round(math.Log(cmplx.Abs(v)) * 1e9) }
-	sort.SliceStable(z, func(i, j int) bool {
-		ki, kj := key(z[i]), key(z[j])
-		if ki != kj {
-			return ki < kj
-		}
-		return imag(z[i]) > imag(z[j])
-	})
 	return append(roots, z...), ""
-}
-
-// hornerBoth answers p(x), p'(x) and the sum of |a_k| |x|^k (the scale of the
-// rounding error of p(x)).
-func hornerBoth(a []complex128, x complex128) (p, dp complex128, ap float64) {
-	n := len(a) - 1
-	p = a[n]
-	ax := cmplx.Abs(x)
-	ap = cmplx.Abs(a[n])
-	for k := n - 1; k >= 0; k-- {
-		dp = dp*x + p
-		p = p*x + a[k]
-		ap = ap*ax + cmplx.Abs(a[k])
-	}
-	return p, dp, ap
-}
-
-// startingPoints places one root estimate per degree on the circles of the
-// upper convex hull of (k, log |a_k|), the radii of the Newton polygon (Bini
-// 1996), at angles that do not repeat from one circle to the next.
-func startingPoints(a []complex128) []complex128 {
-	n := len(a) - 1
-	type pt struct {
-		k int
-		l float64
-	}
-	var hull []pt
-	for k := 0; k <= n; k++ {
-		if a[k] == 0 {
-			continue
-		}
-		p := pt{k, math.Log(cmplx.Abs(a[k]))}
-		for len(hull) >= 2 {
-			h1, h2 := hull[len(hull)-2], hull[len(hull)-1]
-			if (h2.l-h1.l)*float64(p.k-h1.k) <= (p.l-h1.l)*float64(h2.k-h1.k) {
-				hull = hull[:len(hull)-1]
-			} else {
-				break
-			}
-		}
-		hull = append(hull, p)
-	}
-	z := make([]complex128, 0, n)
-	const sigma = 0.7
-	for i := 0; i+1 < len(hull); i++ {
-		m := hull[i+1].k - hull[i].k
-		r := math.Exp((hull[i].l - hull[i+1].l) / float64(m))
-		for j := 0; j < m; j++ {
-			ang := 2*math.Pi*float64(j)/float64(m) + 2*math.Pi*float64(i)/float64(n) + sigma
-			z = append(z, cmplx.Rect(r, ang))
-		}
-	}
-	return z
 }

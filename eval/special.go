@@ -206,6 +206,19 @@ func (s *Session) checkInterrupt() {
 	}
 }
 
+// interruptContext is the evaluation's context with its time limit, for a
+// library call that polls a context instead of calling checkInterrupt.
+func (s *Session) interruptContext() (context.Context, context.CancelFunc) {
+	ctx := s.ctx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if !s.deadline.IsZero() {
+		return context.WithDeadline(ctx, s.deadline)
+	}
+	return context.WithCancel(ctx)
+}
+
 // loopBody evaluates the body of a loop once; it reports whether the loop
 // must end because of a break. A next ends the iteration only.
 func (s *Session) loopBody(body Value, env *Env) (brk bool) {
