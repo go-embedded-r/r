@@ -690,7 +690,7 @@ func init() {
 // unsupportedPrims are the primitives that need a type or a runtime this
 // evaluator does not have yet; Unsupported lists them.
 var unsupportedPrims = []string{
-	"is.single", "nlm", "nlminb",
+	"is.single",
 	".C", ".Call", ".Call.graphics", ".External", ".External.graphics", ".External2", ".Fortran",
 	"lazyLoadDBfetch", ".cache_class", ".primTrace", ".primUntrace", "unCfillPOSIXlt",
 }
@@ -713,10 +713,6 @@ func unsupportedWhy(n string) string {
 		return "formulas need attributes on calls"
 	case "@", "@<-", "standardGeneric", "isS4", ".isMethodsDispatchOn":
 		return "S4 is not implemented"
-	case "nlm":
-		return "the Dennis-Schnabel method of nlm is not in go-numerics/optimize; its port is pending an upstream decision"
-	case "nlminb":
-		return "the PORT routines of nlminb are not in go-numerics/optimize; their port is pending an upstream decision"
 	case ".Internal":
 		return "the .Internal functions are rewritten as Go functions, see docs/m3-plan.md"
 	}

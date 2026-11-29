@@ -5,9 +5,7 @@ import (
 	"math"
 	"math/big"
 	"runtime"
-	"strings"
 	"testing"
-	"time"
 )
 
 // Slice 30 against the known optima of Moré, Garbow and Hillstrom's problems
@@ -264,20 +262,6 @@ func TestSlice30Abstol(t *testing.T) {
 		free := s30Run(t, "r <- optim(c(-1.2, 1), function(x) 100 * (x[2] - x[1]^2)^2 + (1 - x[1])^2, method = '"+m+"', control = list(maxit = 2000)); r$value")
 		if stopped[0] > 5 || stopped[1] != 0 || stopped[0] <= free[0] {
 			t.Errorf("%s: abstol = 5 gave %v, the free search %v", m, stopped, free)
-		}
-	}
-}
-
-func TestSlice30Refusals(t *testing.T) {
-	for src, want := range map[string]string{
-		"optim(c(1, 2), function(x) sum(x^2), method = 'SANN')": "SANN",
-		"nlm(function(x) x^2, 1)":                               "'nlm' is not supported",
-		"nlminb(1, function(x) x^2)":                            "'nlminb' is not supported",
-	} {
-		s := NewSession(Options{Timeout: 10 * time.Second})
-		_, err := s.Eval(src)
-		if err == nil || !strings.Contains(err.Error(), want) {
-			t.Errorf("%s: want an error naming %q, got %v", src, want, err)
 		}
 	}
 }

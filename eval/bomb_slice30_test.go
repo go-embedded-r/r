@@ -49,7 +49,4 @@ func TestSlice30Guards(t *testing.T) {
 	refused(t, s, `optim(c(1, 2), function(x) sum(x^2), control = list(parscale = 1))`, "'parscale' is of the wrong length")
 	refused(t, s, `optim(c(1, 2), function(x) sum(x^2), control = list(ndeps = 1))`, "'ndeps' is of the wrong length")
 	refused(t, s, `optim(c(1, 2), function(x) list(1))`, "invalid function value in 'optim'")
-	refused(t, s, `nlm(function(x) x^2, 1)`, "nlm")
-	refused(t, s, `nlminb(1, function(x) x^2)`, "nlminb")
-	refused(t, s, `optim(c(1, 2), function(x) sum(x^2), method = "SANN")`, "SANN")
 }
