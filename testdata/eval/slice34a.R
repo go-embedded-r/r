@@ -1,0 +1,7 @@
+print(signif(qbeta(c(0.999, 0.9999, 0.99999), 1e-3, 1), 9))
+print(signif(qbeta(c(0.99999, 0.999999), 1e-4, 1), 9))
+print(signif(qbeta(c(0.001, 0.0001), 1, 1e-3), 9))
+print(signif(qbeta(c(0.5, 0.6), 1e-3, 1e-3), 9))
+print(signif(besselJ(c(1e6, 3e7, 1e9), 0), 9))
+print(signif(besselJ(c(1e6, 1e9, 1e12), 1), 9))
+print(signif(besselJ(1e7, 2.5), 9))
