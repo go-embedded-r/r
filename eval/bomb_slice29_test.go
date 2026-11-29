@@ -37,7 +37,9 @@ paste(
 // evaluated again (R calls f twice for them, once for f.root and iter times in
 // the search), the roots come back by increasing modulus and, for a pair, with
 // the positive imaginary part first, and a polynomial the iteration cannot
-// solve is an error, not a wrong answer.
+// solve is an error, not a wrong answer. runif(1500) fails in R ("root finding
+// code failed"); optimize's PolyrootContext converges on it (a documented
+// divergence), and the 1e308 coefficients still fail.
 func TestSlice29Values(t *testing.T) {
 	s := eval.NewSession(eval.Options{Timeout: 30 * time.Second})
 	got := evalString(t, s, `n <- 0; z <- uniroot(function(x) { n <<- n + 1; x^2 - 2 }, c(0, 2));
@@ -48,9 +50,22 @@ paste(n == z$iter + 3, z$iter,
  length(polyroot(5)), length(polyroot(c(0, 0, 0))), length(polyroot(c(7, 0))),
  tryCatch({ set.seed(1); length(polyroot(runif(1500))) }, error = function(e) conditionMessage(e)),
  tryCatch(length(polyroot(c(1e308, 1e308, 1e308))), error = function(e) conditionMessage(e)))`)
-	want := "TRUE 6 1,2,3,4 1,-1 0.618,1.4142,1.4142,1.618 0 0 0 root finding code failed root finding code failed"
+	want := "TRUE 6 1,2,3,4 1,-1 0.618,1.4142,1.4142,1.618 0 0 0 1499 root finding code failed"
 	if got != want {
 		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+// polyroot polls the session's time limit through its context, so a search
+// that outlasts the limit ends with the limit's message.
+func TestPolyrootHonoursTimeLimit(t *testing.T) {
+	skipOnWasm(t)
+	underMemoryLimit(t)
+	s := eval.NewSession(eval.Options{MaxVector: 1 << 22, MaxAlloc: 1 << 28, Timeout: 5 * time.Millisecond, MaxDepth: 200})
+	start := time.Now()
+	refused(t, s, `set.seed(1); polyroot(runif(2000))`, "time limit")
+	if d := time.Since(start); d > 10*time.Second {
+		t.Errorf("ran past the limit: %v", d)
 	}
 }
 

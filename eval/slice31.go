@@ -7,7 +7,7 @@ import (
 	integrate "github.com/go-numerics/integrate"
 )
 
-// Slice 31 (M4): integrate, bound to go-numerics/integrate v0.5.0 QuadBatch
+// Slice 31 (M4): integrate, bound to go-numerics/integrate v0.5.1 QuadBatch
 // (QUADPACK's QAGS on finite ranges, QAGI on infinite ones). The argument
 // handling, the messages and the print method are R code in
 // eval/baselib/slice31a.R, written from ?integrate.
@@ -15,8 +15,8 @@ import (
 // R calls the integrand with a vector of nodes per rule application (21 for a
 // finite range, 15 for a half-infinite one); QuadBatch hands over exactly
 // those nodes, in the original x, and the integrand is called once with each
-// vector. On (-Inf, Inf) QuadBatch passes 30 nodes (the 15 and their mirror
-// images) in one call where R passes 15 in two.
+// vector. On (-Inf, Inf) it makes two calls of 15 nodes, x and then their exact
+// negations, as R does (v0.5.1).
 
 // maxIntegrateLimit bounds 'subdivisions': Quad allocates a few float64 per
 // subinterval.
