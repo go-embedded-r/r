@@ -441,9 +441,9 @@ var rdists = map[string]rdistSpec{
 	"rgamma":    {2, false, func(r *rgen, p []float64) float64 { return r.rgamma(p[0], p[1]) }},
 	"rbeta":     {2, false, func(r *rgen, p []float64) float64 { return r.rbeta(p[0], p[1]) }},
 	"rchisq":    {1, false, func(r *rgen, p []float64) float64 { return r.rchisq(p[0]) }},
-	"rnchisq":   {2, false, func(r *rgen, p []float64) float64 { return r.rnchisq(p[0], p[1]) }},
 	"rt":        {1, false, func(r *rgen, p []float64) float64 { return r.rt(p[0]) }},
 	"rf":        {2, false, func(r *rgen, p []float64) float64 { return r.rf(p[0], p[1]) }},
+	"rnchisq":   {2, false, func(r *rgen, p []float64) float64 { return r.rnchisq(p[0], p[1]) }},
 	"rcauchy":   {2, false, func(r *rgen, p []float64) float64 { return r.rcauchy(p[0], p[1]) }},
 	"rlogis":    {2, false, func(r *rgen, p []float64) float64 { return r.rlogis(p[0], p[1]) }},
 	"rlnorm":    {2, false, func(r *rgen, p []float64) float64 { return r.rlnorm(p[0], p[1]) }},
@@ -589,17 +589,24 @@ func rdistResult(out []float64, discrete bool) Value {
 	return &Double{V: out}
 }
 
-// rnchisq: the non-central chi-squared as a Poisson mixture of central ones.
+// rnchisq draws a non-central chi-squared on df degrees of freedom with
+// non-centrality lambda, as the help page of Chisquare defines it: a Poisson
+// mixture of central chi-squares, J ~ Poisson(lambda / 2), then a chi-squared
+// on 2 J degrees of freedom plus one on df. A chi-squared on k degrees of
+// freedom is a gamma of shape k / 2 and scale 2.
 func (r *rgen) rnchisq(df, lambda float64) float64 {
-	if math.IsNaN(df) || math.IsInf(lambda, 0) || math.IsNaN(lambda) || df < 0 || lambda < 0 {
+	if math.IsNaN(df) || math.IsNaN(lambda) || math.IsInf(lambda, 0) || df < 0 || lambda < 0 {
 		return math.NaN()
 	}
-	// lambda == 0 is the mixture with a Poisson of mean 0, which draws nothing.
-	x := r.rpois(lambda / 2)
-	if x > 0 {
-		x = r.rchisq(2 * x)
+	var j float64
+	if lambda > 0 {
+		j = r.rpois(lambda / 2)
 	}
-	if df > 0 {
+	var x float64
+	if j > 0 {
+		x = r.rgamma(j, 2)
+	}
+	if df > 0 { // an infinite df makes rgamma answer +Inf without a draw
 		x += r.rgamma(df/2, 2)
 	}
 	return x

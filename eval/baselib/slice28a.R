@@ -33,33 +33,38 @@ rgamma <- function(n, shape, rate = 1, scale = 1/rate) {
   ..rdist("rgamma", n, shape, scale)
 }
 
+# The non-central variants follow the definitions of the help pages
+# (?Chisquare, ?TDist, ?Beta, ?FDist): every central part is drawn for all n
+# values at once, in the order the formula reads.
+
+# a Poisson mixture of central chi-squares: see rnchisq in Go
 rchisq <- function(n, df, ncp = 0) {
   if (missing(ncp)) return(..rdist("rchisq", n, df))
   ..rdist("rnchisq", n, df, ncp)
 }
 
-# the non-central beta of the help page: a ratio of chi-squares
-rbeta <- function(n, shape1, shape2, ncp = 0) {
-  if (missing(ncp)) return(..rdist("rbeta", n, shape1, shape2))
-  num <- rchisq(n, ncp = ncp, df = 2 * shape1)
-  den <- rchisq(n, df = 2 * shape2)
-  num / (num + den)
-}
-
-# the non-central t of the help page: (Z + ncp) / sqrt(V / df)
+# (Z + ncp) / sqrt(V / df), Z standard normal, V chi-squared on df
 rt <- function(n, df, ncp) {
   if (missing(ncp)) return(..rdist("rt", n, df))
   z <- rnorm(n, mean = ncp)
-  v <- rchisq(n, df)
-  z / sqrt(v / df)
+  v <- rchisq(n, df) / df
+  z / sqrt(v)
 }
 
-# the non-central F of the help page: a ratio of scaled chi-squares
+# X / (X + Y), X non-central chi-squared on 2 * shape1, Y central on 2 * shape2
+rbeta <- function(n, shape1, shape2, ncp = 0) {
+  if (missing(ncp)) return(..rdist("rbeta", n, shape1, shape2))
+  x <- rchisq(n, 2 * shape1, ncp = ncp)
+  y <- rchisq(n, 2 * shape2)
+  x / (x + y)
+}
+
+# (X / df1) / (Y / df2), X non-central chi-squared on df1, Y central on df2
 rf <- function(n, df1, df2, ncp) {
   if (missing(ncp)) return(..rdist("rf", n, df1, df2))
-  a <- rchisq(n, df1, ncp = ncp) / df1
-  b <- rchisq(n, df2) / df2
-  a / b
+  x <- rchisq(n, df1, ncp = ncp) / df1
+  y <- rchisq(n, df2) / df2
+  x / y
 }
 
 rcauchy <- function(n, location = 0, scale = 1) ..rdist("rcauchy", n, location, scale)
