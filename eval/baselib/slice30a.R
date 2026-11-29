@@ -32,8 +32,6 @@ optim <- function(par, fn, gr = NULL, ...,
   fn1 <- function(par) fn(par, ...)
   gr1 <- NULL
   if (!is.null(gr)) gr1 <- function(par) gr(par, ...)
-  if (method == "SANN")
-    stop("method \"SANN\" is not supported by this evaluator (simulated annealing is not in go-numerics/optimize yet)")
   if (method == "Brent") {
     if (npar != 1) stop("method = \"Brent\" is only available for one-dimensional optimization")
     if (!all(is.finite(lower), is.finite(upper))) stop("'lower' and 'upper' must be finite values")
@@ -49,7 +47,8 @@ optim <- function(par, fn, gr = NULL, ...,
     grn <- if (is.null(gr1) || is.null(nms)) gr1 else function(par) { names(par) <- nms; gr1(par) }
     res <- ..optim(fnn, grn, as.double(par), method, rep_len(as.double(lower), npar),
                    rep_len(as.double(upper), npar), con$fnscale, con$parscale, con$ndeps,
-                   con$maxit, con$abstol, con$reltol, con$factr, con$pgtol, con$lmm)
+                   con$maxit, con$abstol, con$reltol, con$factr, con$pgtol, con$lmm,
+                   con$alpha, con$beta, con$gamma, con$type, con$tmax, con$temp)
     names(res$par) <- nms
   }
   if (hessian)

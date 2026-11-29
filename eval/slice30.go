@@ -9,13 +9,13 @@ import (
 
 // Slice 30 (M4): optim and optimHess, bound to go-numerics/optimize v0.9.0
 // (Minimize with NelderMead, BFGS, CG and LBFGSB). constrOptim and the
-// argument handling are R code in eval/baselib/slice30a.R. SANN, nlm and
-// nlminb have no implementation upstream: they are refused (docs/m4-plan.md
-// section 4).
+// argument handling are R code in eval/baselib/slice30a.R. Slice 32b
+// (slice32b.go) moves Nelder-Mead, BFGS and CG to the library's Nash methods
+// and adds SANN, nlm and nlminb.
 //
-// The library's methods follow SciPy, not R's own code, so the iterates, the
-// stopping rules and the counts differ; what is kept is the contract of the
-// plan: the minimiser and its value within a stated bound (README). The
+// L-BFGS-B follows the library's own port, so its iterates, stopping rules and
+// counts differ from R's; what is kept is the contract of the plan: the
+// minimiser and its value within a stated bound (README). The
 // scaling is R's, written from ?optim: the function is called at
 // par * parscale and divided by fnscale, a finite-difference gradient takes
 // central steps of ndeps on the scale of par / parscale.
@@ -67,10 +67,14 @@ func (o *optimFn) value(u []float64) float64 {
 func (o *optimFn) fun(u []float64) float64 {
 	o.nfn++
 	v := o.value(u)
-	if math.IsNaN(v) {
-		// a point where f is not defined is a point to step back from, as R's
-		// line searches treat it
-		return math.Inf(1)
+	if o.method == "SANN" && !finite(v) {
+		return 1e35 // R's annealing treats a point with no value as a huge one
+	}
+	if !finite(v) && (o.method == "L-BFGS-B" || o.nfn == 1) {
+		// L-BFGS-B refuses a non-finite value anywhere, as R does; the other
+		// methods refuse one at the start (a NaN elsewhere is a point the
+		// library steps back from, as R's line searches do)
+		o.startError()
 	}
 	return v
 }
@@ -172,16 +176,8 @@ func init() {
 			u[i] = par[i] / o.ps[i]
 		}
 		opts := &optimize.Options{}
-		var method optimize.Method
-		switch o.method {
-		case "Nelder-Mead":
-			method = optimize.NelderMead
-		case "BFGS":
-			method = optimize.BFGS
-		case "CG":
-			method = optimize.CG
-		default:
-			method = optimize.LBFGSB
+		lbfgsb := o.method == "L-BFGS-B"
+		if lbfgsb {
 			lo, hi := numArg(c, 4), numArg(c, 5)
 			o.lo, o.hi = make([]float64, n), make([]float64, n)
 			opts.Bounds = make([]optimize.Bound, n)
@@ -194,17 +190,15 @@ func init() {
 				opts.Bounds[i] = optimize.Bound{Lo: o.lo[i], Hi: o.hi[i]}
 			}
 		}
-		// the starting value must be usable, with R's refusals
-		f0 := o.value(u)
-		if !finite(f0) {
-			switch o.method {
-			case "BFGS":
-				s.errorf(call, "initial value in 'vmmin' is not finite")
-			case "L-BFGS-B":
-				s.errorf(call, "L-BFGS-B needs finite values of 'fn'")
-			default:
-				s.errorf(call, "function cannot be evaluated at initial parameters")
-			}
+		if o.method == "SANN" {
+			return o.sann(c, u, maxit)
+		}
+		if !lbfgsb {
+			return o.nash(c, u, maxit, abstol, reltol)
+		}
+		// the starting value must be usable, with R's refusal
+		if !finite(o.value(u)) {
+			o.startError()
 		}
 		stopped := false
 		opts.Callback = func(_ []float64, f float64) bool {
@@ -214,70 +208,32 @@ func init() {
 			}
 			return false
 		}
-		switch method {
-		case optimize.NelderMead:
-			// R stops when the spread of f is within reltol of |f|; the library
-			// wants both an f and an x tolerance
-			opts.Fatol = reltol * (math.Abs(f0) + reltol)
-			opts.Xatol = reltol
-			opts.MaxFev = maxit
-		case optimize.LBFGSB:
-			opts.Ftol = factr * 2.220446049250313e-16
-			opts.Gtol = pgtol
-			if pgtol <= 0 {
-				opts.Gtol = math.SmallestNonzeroFloat64
-			}
-			opts.MaxIter = maxit
-			opts.M = lmm
-		default:
-			opts.Gtol = reltol
-			opts.MaxIter = maxit
+		opts.Ftol = factr * 2.220446049250313e-16
+		opts.Gtol = pgtol
+		if pgtol <= 0 {
+			opts.Gtol = math.SmallestNonzeroFloat64
 		}
-		if reltol <= 0 && method != optimize.LBFGSB {
-			s.errorf(call, "'reltol' must be positive")
-		}
-		prob := optimize.Problem{Func: o.fun}
-		if method != optimize.NelderMead {
-			prob.Grad = o.grad
-		}
-		res, err := optimize.Minimize(prob, u, method, opts)
+		opts.MaxIter = maxit
+		opts.M = lmm
+		res, err := optimize.Minimize(optimize.Problem{Func: o.fun, Grad: o.grad}, u, optimize.LBFGSB, opts)
 		if err != nil || res == nil {
 			s.errorf(call, "%s", "optimisation failed")
 		}
 		conv, msg := 0, Value(Null)
-		switch {
-		case stopped:
-		case res.Success:
-		case method == optimize.LBFGSB:
+		if !stopped && !res.Success {
 			conv, msg = 1, mkString("NEW_X")
 			if res.Status != 1 {
 				conv, msg = 52, mkString("ERROR: ABNORMAL_TERMINATION_IN_LNSRCH")
 			}
-		case res.Status == 1 || res.Status == 2 && method == optimize.NelderMead:
-			conv = 1
-		case res.Status == 2:
-			// precision loss: the line search can gain nothing more
-		default:
-			s.errorf(call, "non-finite value supplied by optim")
 		}
-		if method == optimize.LBFGSB && conv == 0 {
+		if conv == 0 {
 			if strings.Contains(strings.ToUpper(res.Message), "GRADIENT") {
 				msg = mkString("CONVERGENCE: NORM OF PROJECTED GRADIENT <= PGTOL")
 			} else {
 				msg = mkString("CONVERGENCE: REL_REDUCTION_OF_F <= FACTR*EPSMCH")
 			}
 		}
-		outPar := make([]float64, n)
-		for i := range outPar {
-			outPar[i] = res.X[i] * o.ps[i]
-		}
-		counts := &Integer{V: []int32{int32(o.nfn), int32(o.ngr)}}
-		if method == optimize.NelderMead {
-			counts.V[1] = naInt
-		}
-		counts.Attr = []Attr{{Name: "names", Value: strVec([]string{"function", "gradient"})}}
-		return mkNamedList([]string{"par", "value", "counts", "convergence", "message"},
-			&Double{V: outPar}, mkDouble(res.Fun*o.fnsc), counts, mkInt(int32(conv)), msg)
+		return o.result(res.X, res.Fun, o.nfn, o.ngr, conv, msg)
 	})
 
 	// ..optimhess(fn, gr, par, fnscale, parscale, ndeps): the Hessian of ?optimHess,
