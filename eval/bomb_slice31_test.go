@@ -40,7 +40,7 @@ func TestSlice31Bombs(t *testing.T) {
 func TestSlice31Guards(t *testing.T) {
 	s := eval.NewSession(eval.Options{Timeout: 30 * time.Second})
 	// the nodes have R's lengths: 21 on a finite range, 15 on a half-infinite
-	// one; on (-Inf, Inf) QuadBatch passes 30 where R passes 15 (a divergence)
+	// one, and on (-Inf, Inf) too since integrate v0.5.1
 	for src, want := range map[string]string{
 		`n <- NULL; f <- function(x) { n <<- c(n, length(x)); x }; invisible(integrate(f, 0, 1)); n[1]`:            "[1] 21",
 		`n <- NULL; f <- function(x) { n <<- c(n, length(x)); exp(-x) }; invisible(integrate(f, 0, Inf)); n[1]`:    "[1] 15",
@@ -52,7 +52,9 @@ func TestSlice31Guards(t *testing.T) {
 		`n <- NULL; f <- function(x) { n <<- c(n, length(x)); 1/sqrt(x) }; invisible(integrate(f, 0, 1)); all(n == 21)`:     "[1] TRUE",
 		`n <- NULL; f <- function(x) { n <<- c(n, length(x)); exp(-x) }; invisible(integrate(f, 0, Inf)); length(n)`:        "[1] 5",
 		`n <- NULL; f <- function(x) { n <<- c(n, length(x)); exp(-x) }; invisible(integrate(f, 0, Inf)); all(n == 15)`:     "[1] TRUE",
-		`n <- NULL; f <- function(x) { n <<- c(n, length(x)); exp(-x^2/2) }; invisible(integrate(f, -Inf, Inf)); unique(n)`: "[1] 30",
+		`n <- NULL; f <- function(x) { n <<- c(n, length(x)); exp(-x^2/2) }; invisible(integrate(f, -Inf, Inf)); unique(n)`: "[1] 15",
+		// R 4.6.2 on dnorm over (-Inf, Inf): 10 calls of 15 nodes, 3 subdivisions (QuadBatch of v0.5.1)
+		`n <- NULL; f <- function(x) { n <<- c(n, length(x)); dnorm(x) }; z <- integrate(f, -Inf, Inf); paste(length(n), unique(n), z$subdivisions)`: "10 15 3",
 		// a zero absolute tolerance leaves the relative one alone, and conversely
 		`format(integrate(function(x) x^2, 0, 1, abs.tol = 0, rel.tol = 1e-10)$abs.error < 1e-10)`: `[1] "TRUE"`,
 		`integrate(function(x) 1/x, 0, 1, stop.on.error = FALSE)$subdivisions`:                     "[1] 100",

@@ -202,6 +202,11 @@ builtins) until the owners decide on the three items above: `nlminb` (PORT),
 rules and counts of Nelder-Mead, BFGS, CG and L-BFGS-B are the library's (SciPy's),
 not R's; the contract is the minimiser and value bound of row 30.
 
+Patch v0.34.1 closes the `polyroot` item above (optimize v0.16.0
+`PolyrootContext`, `PositiveImagFirst`) and the batch-integrand item of the
+integrate section below (integrate v0.5.1: (-Inf, Inf) makes two calls of 15
+nodes as R does); the local `polyRoots` iteration is deleted.
+
 Slice 32b (v0.34.0) closes the three items: optimize v0.15.0 provides the Nash
 Nelder-Mead, BFGS and CG (R-style counts), SANN, `uncmin`-style `nlm` and a
 `nlminb` that is not PORT. `optim`'s Nelder-Mead, BFGS and CG move to the Nash
