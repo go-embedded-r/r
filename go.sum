@@ -5,10 +5,10 @@ github.com/go-embedded-r/tre v0.1.3 h1:MuHk9dLUO51F6kr7j8mnu01bUMVBmOpVlrmO16qOb
 github.com/go-embedded-r/tre v0.1.3/go.mod h1:UN9RKw3VLEJpNmxPO+4JRTediME4pYay0iWFUMY2SUc=
 github.com/go-ndarray/ndarray v0.47.0 h1:Vn71wPK+t3y2a6sY6fn+AMyyvlWevUIGvGpBUNzGDFk=
 github.com/go-ndarray/ndarray v0.47.0/go.mod h1:UzXTCjZhxaqvoGdTb3tuXBmn3f+bWY3ISLcvbmOrqbM=
-github.com/go-numerics/integrate v0.4.0 h1:71lWlk5rqgYkCeozVOuvvuPq32qtBIi/+21tbnTSX+s=
-github.com/go-numerics/integrate v0.4.0/go.mod h1:+Ki4NDOwlsO1Dp6ehDqR55phZHNYc8+A8lAym4N9oNA=
-github.com/go-numerics/optimize v0.12.0 h1:WdVbThkTkBeccM+GI4/TPTTdonIf7EE1MlXwJxwtI3U=
-github.com/go-numerics/optimize v0.12.0/go.mod h1:1b4w9cvXIawVwC/0lxyKFDYjlsQWvGuM2KmOrp5GwvM=
+github.com/go-numerics/integrate v0.5.0 h1:auWrVXDgRE9pr53NIvlBU+FQTx0qeOTk/+MOlSgHjV0=
+github.com/go-numerics/integrate v0.5.0/go.mod h1:+Ki4NDOwlsO1Dp6ehDqR55phZHNYc8+A8lAym4N9oNA=
+github.com/go-numerics/optimize v0.13.0 h1:SZVNm1Ho4LZc0kEEmo5WJOpCuM82H3tzBYLcKtW2fTk=
+github.com/go-numerics/optimize v0.13.0/go.mod h1:1b4w9cvXIawVwC/0lxyKFDYjlsQWvGuM2KmOrp5GwvM=
 github.com/go-numerics/special v0.22.2 h1:m8dxsoX5tTdMFL/mfhbKwyy36xf5KcNjAXKrlIJPQlY=
 github.com/go-numerics/special v0.22.2/go.mod h1:P8PzeWPXgcceozc0BhS+rauVmn6bwXQIJF3du6Yq9PQ=
 github.com/go-simd/floats v0.42.0 h1:DYzJXKO2nFJuixbUvcJVEmNluBQJi2mDLg4zEJkJSxU=
