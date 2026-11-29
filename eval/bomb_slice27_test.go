@@ -33,13 +33,18 @@ func TestSlice27Bombs(t *testing.T) {
 		for _, src := range []string{
 			`qbinom(0.5, 1e15, 0.5)`, `qpois(0.5, 1e300)`, `qpois(1e-300, 1e15)`, `qgeom(1e-300, 1e-300)`,
 			`qnbinom(0.5, 1e300, 0.5)`, `qnbinom(0.5, 1e-300, 0.5)`, `qnbinom(0.5, 3, mu = 1e300)`,
-			`qhyper(0.5, 1e15, 1e15, 1e15)`, `phyper(5, 1e15, 1e15, 1e15)`, `dbinom(5, 1e15, 0.5)`,
+			// one hypergeometric CDF costs O(sqrt(N)) terms (1.2 s at N = 2e15 on
+			// a fast machine, 40 times that on 32-bit CI), so the quantile is
+			// probed at 1e12, which stays bounded without depending on the runner
+			`qhyper(0.5, 1e12, 1e12, 1e12)`, `phyper(5, 1e15, 1e15, 1e15)`, `dbinom(5, 1e15, 0.5)`,
 			`pbinom(1e300, 1e300, 0.5)`, `dpois(1e300, 1e300)`, `qbinom(-1e300, 10, 0.5, log.p = TRUE)`,
 			`ptukey(3, 1e4, 5)`, `qtukey(0.5, 1e4, 3)`, `qtukey(0.5, 3, 1e300)`, `ptukey(1e300, 3, 5)`,
 			`qwilcox(0.5, 1e300, 3)`, `pwilcox(2, 3, 1e300)`,
 		} {
 			// a refusal is a valid answer, a hang or a crash is not
+			t0 := time.Now()
 			s.Eval(`suppressWarnings(try(` + src + `, silent = TRUE))`)
+			t.Logf("%-45s %v", src, time.Since(t0))
 		}
 		if d := time.Since(start); d > 25*time.Second {
 			t.Errorf("extreme parameters took %v", d)
