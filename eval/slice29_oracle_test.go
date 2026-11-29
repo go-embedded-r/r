@@ -191,19 +191,16 @@ func TestSlice29PolyrootBound(t *testing.T) {
 		"deg 20":               s29Chebyshev(20),
 		"deg 30":               s29Chebyshev(30),
 		"deg 40":               s29Chebyshev(40),
+		"deg 50":               s29Chebyshev(50),
 	}
-	// Chebyshev T40 in monomial form: its roots are so ill-conditioned that
-	// PolyrootContext (v0.16.0) is 82 times the evaluation noise from the refined
-	// root and two of its roots refine to the same one; the local iteration of
-	// v0.34.0 and before met the bound of 8 there. The bound for it is the
-	// measured 82.1 with a margin, and the distinctness check is not applied.
-	looser := map[string]float64{"deg 40": 100}
+	// Chebyshev T40 and T50 in monomial form have roots so ill-conditioned that
+	// PolyrootContext of go-numerics/optimize v0.16.0 was 82 times the evaluation
+	// noise from the refined root and collapsed two roots; v0.16.1 evaluates p and
+	// p' with a compensated Horner scheme and meets the bound of 8 and keeps the
+	// roots distinct.
 	worst := 0.0
 	for name, coef := range polys {
 		bound := polyrootBound
-		if b, ok := looser[name]; ok {
-			bound = b
-		}
 		a := make([]complex128, len(coef))
 		for i, c := range coef {
 			a[i] = complex(c, 0)
@@ -227,9 +224,6 @@ func TestSlice29PolyrootBound(t *testing.T) {
 			if e > bound {
 				t.Errorf("%s: root %v is %.3g times the evaluation noise from the refined root (bound %g)", name, z, e, bound)
 			}
-		}
-		if _, ok := looser[name]; ok {
-			continue
 		}
 		for i := range ref {
 			for j := i + 1; j < len(ref); j++ {
