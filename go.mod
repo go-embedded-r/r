@@ -12,7 +12,7 @@ require (
 
 require (
 	github.com/go-blas/blas v0.2.1 // indirect
-	github.com/go-numerics/optimize v0.6.0 // indirect
+	github.com/go-numerics/optimize v0.9.0 // indirect
 	github.com/go-simd/floats v0.26.0 // indirect
 	github.com/go-sparse/sparse v0.3.0 // indirect
 	github.com/inconshreveable/mousetrap v1.1.0 // indirect
