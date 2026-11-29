@@ -56,6 +56,19 @@ paste(n == z$iter + 3, z$iter,
 	}
 }
 
+// polyroot polls the session's time limit through its context, so a search
+// that outlasts the limit ends with the limit's message.
+func TestPolyrootHonoursTimeLimit(t *testing.T) {
+	skipOnWasm(t)
+	underMemoryLimit(t)
+	s := eval.NewSession(eval.Options{MaxVector: 1 << 22, MaxAlloc: 1 << 28, Timeout: 5 * time.Millisecond, MaxDepth: 200})
+	start := time.Now()
+	refused(t, s, `set.seed(1); polyroot(runif(2000))`, "time limit")
+	if d := time.Since(start); d > 10*time.Second {
+		t.Errorf("ran past the limit: %v", d)
+	}
+}
+
 // Bombs of slice 29: a degree that would cost cubic time is refused, a search
 // that can never change sign stops when its ends stop being finite instead of
 // running the iterations it was allowed, and the session stays usable.
