@@ -1,6 +1,6 @@
 # M4 plan: numerics and the random streams of R
 
-Status: slice 28 done (v0.30.0; see README); slices 29 to 31 planned. Slice 27 done (v0.29.0, 82.1 % of base). Slice 26 done (v0.28.0). M3 ended at slice 23 (v0.25.0, 81.1 % of base).
+Status: M4 complete through slice 32b and v0.34.x (see README), with no refusals left. Slice 28 done (v0.30.0), slices 29 to 31 done after it. Slice 27 done (v0.29.0, 82.1 % of base). Slice 26 done (v0.28.0). M3 ended at slice 23 (v0.25.0, 81.1 % of base).
 
 M4 brings the numerical half of R: the random number streams, the special
 functions of base, the d/p/q/r functions of `stats`, and the optimisers and
