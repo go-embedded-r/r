@@ -32,7 +32,17 @@ type rgen struct {
 	s      *Session
 	call   *Lang
 	normOK bool
+	// taken counts the draws that left through a squeeze or a polynomial
+	// shortcut: they save a logarithm and never change a value, so the only
+	// way to hold them is to count them (slice28_squeeze_test.go).
+	taken [3]uint64
 }
+
+const (
+	takenGammaSqueeze = iota
+	takenGammaPoly
+	takenPoisSqueeze
+)
 
 func (r *rgen) unif() float64 { return unifRand(r.g) }
 
@@ -173,6 +183,7 @@ func (r *rgen) rgamma(a, scale float64) float64 {
 	}
 	u := r.unif()
 	if d*u <= t*t*t {
+		r.taken[takenGammaSqueeze]++
 		return scale * ret
 	}
 	rr := 1 / a
@@ -195,6 +206,7 @@ func (r *rgen) rgamma(a, scale float64) float64 {
 	quot := func(t float64) float64 {
 		v := t / (s + s)
 		if math.Abs(v) <= 0.25 {
+			r.taken[takenGammaPoly]++
 			return q0 + 0.5*t*t*((((((ga7*v+ga6)*v+ga5)*v+ga4)*v+ga3)*v+ga2)*v+ga1)*v
 		}
 		return q0 - s*t + 0.25*t*t + (s2+s2)*math.Log(1.0+v)
@@ -501,6 +513,7 @@ func (r *rgen) rpois(mu float64) float64 {
 		difmuk = mu - fk
 		u = r.unif()
 		if d*u >= difmuk*difmuk*difmuk {
+			r.taken[takenPoisSqueeze]++
 			return pois
 		}
 	}
