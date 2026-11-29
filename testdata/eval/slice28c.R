@@ -1,0 +1,19 @@
+set.seed(10); n <- sample(1:3000, 800, TRUE); p <- runif(800); set.seed(11); x <- rbinom(800, n, p); print(c(sum(x), sum(x * seq_along(x)), .Random.seed[2])); set.seed(11); x <- rbinom(800, n, 1 - p / 40); print(c(sum(x), sum(x * seq_along(x)), .Random.seed[2]))
+#---
+set.seed(10); l <- exp(runif(800, -4, 9)); set.seed(11); x <- rpois(800, l); print(c(sum(x), sum(x * seq_along(x)), .Random.seed[2])); set.seed(11); x <- rpois(800, l * 40); print(c(sum(x), sum(x * seq_along(x)), .Random.seed[2]))
+#---
+set.seed(10); m <- sample(1:400, 600, TRUE); nn <- sample(1:400, 600, TRUE); k <- pmin(sample(1:600, 600, TRUE), m + nn); set.seed(11); x <- rhyper(600, m, nn, k); print(c(sum(x), sum(x * seq_along(x)), .Random.seed[2])); set.seed(11); x <- rhyper(600, m * 10, nn * 10, k * 10); print(c(sum(x), sum(x * seq_along(x)), .Random.seed[2]))
+#---
+set.seed(10); s <- exp(runif(600, -4, 6)); r <- exp(runif(600, -2, 2)); set.seed(11); x <- rgamma(600, s, r); print(signif(c(sum(x), sum(x * seq_along(x))), 9)); print(.Random.seed[2]); set.seed(11); x <- rbeta(600, s, r); print(signif(c(sum(x), sum(x * seq_along(x))), 9)); print(.Random.seed[2]); set.seed(11); x <- rnbinom(600, s, 1 / (1 + r)); print(c(sum(x), sum(x * seq_along(x)), .Random.seed[2]))
+#---
+set.seed(10); s <- exp(runif(600, -2, 5)); r <- exp(runif(600, -2, 2)); set.seed(11); x <- rt(600, s); print(signif(c(sum(x), sum(x * seq_along(x))), 9)); print(.Random.seed[2]); set.seed(11); x <- rchisq(600, s); print(signif(c(sum(x), sum(x * seq_along(x))), 9)); print(.Random.seed[2]); set.seed(11); x <- rf(600, s, r * 5); print(signif(c(sum(x), sum(x * seq_along(x))), 9)); print(.Random.seed[2]); set.seed(11); x <- rweibull(600, s, r); print(signif(c(sum(x), sum(x * seq_along(x))), 9)); print(.Random.seed[2])
+#---
+set.seed(1); print(rexp(3, c(1, 0, Inf, -1, NA))); print(.Random.seed[2]); set.seed(1); print(rcauchy(3, c(0, Inf), c(1, 0))); print(rlogis(2, 0, 0)); print(rweibull(2, 0, 1)); print(rweibull(2, 1, 0)); print(rgamma(2, 0, 1)); print(rgamma(2, 1, Inf)); print(rbeta(2, 0, 0)); print(rbeta(2, Inf, Inf)); print(rbeta(2, 0, 3)); print(rbeta(2, 3, Inf))
+#---
+set.seed(1); print(rbinom(5, 10, c(-1, 2, NA, 0, 1))); print(rbinom(2, 2.5, 0.5)); print(rbinom(2, -1, 0.5)); print(rbinom(2, Inf, 0.5)); print(rpois(3, c(-1, Inf, 0))); print(rgeom(3, c(0, 1, 1.5))); print(rnbinom(3, c(0, 1, Inf), 0.5)); print(rnbinom(3, 2, mu = c(0, 3, -1))); print(rhyper(3, 5, 5, c(3, 11, 0))); print(rhyper(2, 5.5, 5, 3)); print(rsignrank(3, c(0, -1, 3))); print(rwilcox(3, c(0, 2, -1), 2))
+#---
+set.seed(1); print(rgamma(2, 2, rate = 2, scale = 0.5)); r <- tryCatch(rgamma(2, 2, rate = 2, scale = 2), error = function(e) conditionMessage(e)); print(r); r <- tryCatch(rnbinom(2, 3, 0.5, mu = 2), error = function(e) conditionMessage(e)); print(r); r <- tryCatch(rnorm(2), error = function(e) 1); set.seed(1); print(rt(2, 3, ncp = NA)); print(rt(1, 3, ncp = 1)); print(rchisq(0, 3)); print(rexp(c(5, 6, 7))); print(length(rbinom(c(1, 2, 3, 4), 5, .5)))
+#---
+set.seed(2); r <- tryCatch(rbinom(-1, 5, .5), error = function(e) conditionMessage(e)); print(r); r <- tryCatch(rpois(NA, 5), error = function(e) conditionMessage(e)); print(r); r <- tryCatch(rpois(2, "a"), error = function(e) conditionMessage(e)); print(r); r <- tryCatch(rgamma(2), error = function(e) conditionMessage(e)); print(r); print(rpois(2, numeric(0))); print(rbinom(2, 5, logical(0))); print(rmultinom(2, 5, c(0.5, NA)))
+#---
+set.seed(2); r <- tryCatch(rmultinom(1, 5, c(-1, 2)), error = function(e) conditionMessage(e)); print(r); r <- tryCatch(rmultinom(1, 5, c(0, 0)), error = function(e) conditionMessage(e)); print(r); r <- tryCatch(rmultinom(-1, 5, c(1, 2)), error = function(e) conditionMessage(e)); print(r); r <- tryCatch(rmultinom(1, -5, c(1, 2)), error = function(e) conditionMessage(e)); print(r); print(rmultinom(2, 0, c(1, 2))); print(rmultinom(1, 5, 3)); print(rmultinom(3, 5, c(2, 0, 0)))
