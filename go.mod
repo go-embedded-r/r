@@ -6,8 +6,8 @@ require (
 	github.com/go-embedded-r/tre v0.1.3
 	github.com/go-ndarray/ndarray v0.47.0
 	github.com/go-numerics/integrate v0.4.0
-	github.com/go-numerics/optimize v0.9.0
-	github.com/go-numerics/special v0.21.0
+	github.com/go-numerics/optimize v0.12.0
+	github.com/go-numerics/special v0.22.2
 	github.com/go-statistics/stats v0.1.1
 	github.com/spf13/cobra v1.10.2
 )
