@@ -26,16 +26,21 @@ integrate <- function(f, lower, upper, ..., subdivisions = 100L,
                 "the input is invalid")
   if (ier < 0 || ier == 6L) stop(msg)
   if (ier > 0 && stop.on.error) stop(msg)
-  structure(list(value = fit$value, abs.error = fit$abs.error,
-                 subdivisions = fit$subdivisions, message = msg,
-                 call = match.call()), class = "integrate")
+  res <- list()
+  res[["value"]] <- fit$value
+  res[["abs.error"]] <- fit$abs.error
+  res[["subdivisions"]] <- fit$subdivisions
+  res[["message"]] <- msg
+  res[["call"]] <- match.call()
+  class(res) <- "integrate"
+  res
 }
 
 print.integrate <- function(x, digits = getOption("digits"), ...) {
-  if (x$message == "OK")
-    cat(format(x$value, digits = digits), " with absolute error < ",
-        format(x$abs.error, digits = 2L), "\n", sep = "")
-  else
-    cat("failed with message ", sQuote(x$message), "\n", sep = "")
+  line <- if (identical(x[["message"]], "OK")) {
+    paste0(format(x[["value"]], digits = digits),
+           " with absolute error < ", format(x[["abs.error"]], digits = 2L))
+  } else paste0("failed with message ", sQuote(x[["message"]]))
+  cat(line, "\n", sep = "")
   invisible(x)
 }
