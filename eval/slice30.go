@@ -70,13 +70,11 @@ func (o *optimFn) fun(u []float64) float64 {
 	if o.method == "SANN" && !finite(v) {
 		return 1e35 // R's annealing treats a point with no value as a huge one
 	}
-	if o.nfn == 1 && o.method != "L-BFGS-B" && !finite(v) {
-		o.startError() // the first evaluation of the other methods is the start
-	}
-	if math.IsNaN(v) {
-		// a point where f is not defined is a point to step back from, as R's
-		// line searches treat it
-		return math.Inf(1)
+	if !finite(v) && (o.method == "L-BFGS-B" || o.nfn == 1) {
+		// L-BFGS-B refuses a non-finite value anywhere, as R does; the other
+		// methods refuse one at the start (a NaN elsewhere is a point the
+		// library steps back from, as R's line searches do)
+		o.startError()
 	}
 	return v
 }
