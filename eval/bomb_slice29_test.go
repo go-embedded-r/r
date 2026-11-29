@@ -1,6 +1,7 @@
 package eval_test
 
 import (
+	"strconv"
 	"testing"
 	"time"
 
@@ -60,6 +61,9 @@ paste(n == z$iter + 3, z$iter,
 // it took 40 s on the wasip1 runner against the session's limit of 30 s.
 func TestSlice29LargePolyroot(t *testing.T) {
 	skipOnWasm(t)
+	if strconv.IntSize == 32 { // 386 CI took 30 s and more for this one search (run 46298017359)
+		t.Skip("a degree-1500 search is past the 30 s limit on 32-bit targets")
+	}
 	s := eval.NewSession(eval.Options{Timeout: 30 * time.Second})
 	got := evalString(t, s, `paste(tryCatch({ set.seed(1); length(polyroot(runif(1500))) }, error = function(e) conditionMessage(e)))`)
 	if want := "1499"; got != want {
