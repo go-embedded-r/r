@@ -69,7 +69,9 @@ local({
                environment = environment, is.function = is.function,
                is.primitive = is.primitive, formals = formals,
                deparse = deparse, parse = parse, gsub = gsub, grepl = grepl,
-               substring = substring, nchar = nchar, paste = paste, match = match)
+               substring = substring, nchar = nchar, paste = paste, match = match,
+               format = format, as.character = as.character,
+               env_list = as.list.environment)
   # the operations below parse the text of a request with the parse as R has
   # it: the parse the requests can reach is wrapped (see guard_text), and a
   # parser test may well parse a text that names .Internal
@@ -190,15 +192,31 @@ local({
   }
   # every string a value holds, in order, so that code split over the items
   # of a list (one line per element) is searched as one text
+  # An environment that is not a package's or the session's (a frame a probe
+  # built) is written whole by serialize(): its objects are searched too.
+  anon_env <- function(v) is.environment(v) && !nzchar(orig$envname(v)) &&
+    !identical(v, globalenv())
   chars_of <- function(v, out, budget) {
     if (is.character(v)) {
       out$v <- c(out$v, v)
-    } else if (is.list(v) || is.pairlist(v) || is.expression(v)) {
+    } else if (is.symbol(v)) {
+      out$v <- c(out$v, orig$as.character(v))
+    } else if (anon_env(v)) {
+      key <- orig$format(v)
+      if (!is.null(budget$seen[[key]])) return(invisible())
+      budget$seen[[key]] <- TRUE
+      budget$n <- budget$n + 1L
+      if (budget$n > 20000L) { out$over <- TRUE; return(invisible()) }
+      items <- orig$env_list(v, all.names = TRUE, sorted = TRUE)
+      for (i in seq_along(items)) chars_of(items[[i]], out, budget)
+    } else if (is.list(v) || is.pairlist(v) || is.expression(v) || is.language(v)) {
       budget$n <- budget$n + 1L
       if (budget$n > 20000L) { out$over <- TRUE; return(invisible()) }
       items <- orig$as.list(unclass(v))
       for (i in seq_along(items)) chars_of(items[[i]], out, budget)
     }
+    at <- attributes(v)
+    if (!is.null(at)) for (i in seq_along(at)) chars_of(at[[i]], out, budget)
     invisible()
   }
   # the guard fails closed: a value too large to be searched is refused
@@ -206,19 +224,30 @@ local({
     if (is.atomic(v) && !is.character(v) && is.null(attributes(v))) return(FALSE)
     budget$n <- (if (is.null(budget$n)) 0L else budget$n) + 1L
     if (budget$n > 20000L) return(TRUE)
-    if (is.list(v) && is.null(budget$joined)) {
+    if (is.null(budget$joined)) {
       budget$joined <- TRUE
       out <- new.env()
       out$v <- character()
       bud <- new.env()
       bud$n <- 0L
+      bud$seen <- list()
       chars_of(v, out, bud)
       if (isTRUE(out$over)) return(TRUE)
       if (length(out$v) > 1L && text_leaks(out$v)) return(TRUE)
     }
     if (is.character(v)) {
       if (length(v) && text_leaks(v)) return(TRUE)
-    } else if (is.environment(v) || is.null(v) || is.symbol(v)) {
+    } else if (is.symbol(v)) {
+      if (text_leaks(orig$as.character(v))) return(TRUE)
+    } else if (is.environment(v)) {
+      if (!anon_env(v)) return(FALSE)
+      key <- orig$format(v)
+      if (!is.null(budget$seen[[key]])) return(FALSE)
+      budget$seen[[key]] <- TRUE
+      items <- orig$env_list(v, all.names = TRUE, sorted = TRUE)
+      for (i in seq_along(items)) if (leaks_code(items[[i]], budget)) return(TRUE)
+      return(FALSE)
+    } else if (is.null(v)) {
       return(FALSE)
     } else if (orig$is.function(v) || is.language(v) || is.expression(v)) {
       t <- tryCatch(orig$deparse(v, width.cutoff = 500L), error = function(e) NULL)

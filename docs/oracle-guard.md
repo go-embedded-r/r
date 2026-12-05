@@ -17,8 +17,10 @@ cannot hand the code of a base-package closure back by accident.
    when any 48-character window of its stripped text is a fingerprint. The
    text searched is: character strings, output lines, and the deparse of
    language objects, closures, and the parts of lists, pairlists and
-   attributes; the strings of a list are also searched as one text, in order,
-   so code split over the items of a list is caught. The scan fails closed:
+   attributes, symbols and the objects of an environment a probe built (not a
+   package's or the global one); the strings of a value, its items and its
+   attributes are also searched as one text, in order, so code split over the
+   items of a list or over attributes is caught. The scan fails closed:
    a value of more than 20000 nodes that are not plain numbers, or text that
    cannot be measured (invalid bytes), is refused. Condition messages are
    checked too. A refusal answers

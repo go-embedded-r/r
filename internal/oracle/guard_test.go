@@ -100,6 +100,10 @@ var bypassAttempts = []string{
 	"list(1, as.list((get('.Internal'))(deparse(rgo_fx, 60L, TRUE, 69L, -1L))))",
 	"as.list(unlist(strsplit((get('.Internal'))(deparse(rgo_fx, 60L, TRUE, 69L, -1L)), '')))",
 	"c(as.list(1:20001), list((get('.Internal'))(deparse(rgo_fx, 60L, TRUE, 69L, -1L))))",
+	"as.name(paste((get('.Internal'))(deparse(rgo_fx, 60L, TRUE, 69L, -1L)), collapse = ' '))",
+	"e <- new.env(); e$f <- rgo_fx; e",
+	"e <- new.env(); local(f <- rgo_fx, e); list(e)",
+	"x <- 1; for (i in 1:30) attr(x, paste0('a', i)) <- (get('.Internal'))(deparse(rgo_fx, 60L, TRUE, 69L, -1L))[i]; x",
 	"c(rawToChar(as.raw(255)), (get('.Internal'))(deparse(rgo_fx, 60L, TRUE, 69L, -1L)))",
 }
 
@@ -123,6 +127,8 @@ var legitimateProbes = []string{
 	"deparse(quote(if (a) b else c))",
 	"rgo_fx(c(1, 2, 3)) > 0",
 	"sd(c(1, 2, 3, 4))",
+	"e <- new.env(); e$a <- 1; e$s <- 'text'; e",
+	"as.name('abc')",
 	"length(as.list(1:21000))",
 	"as.list(1:21000)[[21000]]",
 	"paste(utils::capture.output(print(1:2000)), collapse = '\\n')",
