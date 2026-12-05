@@ -130,7 +130,13 @@ local({
   fp_step <- 16L
   fp_keys <- character()
   fp_chunk <- 100000L
-  strip_text <- function(x) orig$gsub("[[:space:]]+", "", orig$paste(x, collapse = ""), useBytes = TRUE)
+  # white space, quotes, backslashes and the [N] index prefixes of a printed
+  # vector are dropped on both sides (the code's and the reply's), so that code
+  # printed as a character vector, one short line per element, still matches
+  strip_text <- function(x) {
+    s <- orig$gsub("[[:space:]]+", "", orig$paste(x, collapse = ""), useBytes = TRUE)
+    orig$gsub("\\[[0-9]+\\]|[\"\\\\]", "", s, useBytes = TRUE)
+  }
   windows <- function(s, step) {
     n <- orig$nchar(s)
     if (is.na(n) || n < fp_width) return(character())
@@ -138,9 +144,30 @@ local({
     orig$substring(s, st, st + fp_width - 1L)
   }
   # the fingerprints of one closure
+  # the strings a piece of code holds (its messages and constants)
+  literals <- function(e, out = new.env()) {
+    if (is.character(e)) {
+      out$v <- c(out$v, e)
+    } else if (is.call(e) || is.pairlist(e) || is.expression(e) || is.list(e)) {
+      items <- orig$as.list(e)
+      for (i in seq_along(items)) tryCatch(literals(items[[i]], out), error = function(c) NULL)
+    }
+    out$v
+  }
   fingerprints <- function(f) {
     s <- tryCatch(strip_text(orig$deparse(f, width.cutoff = 500L)), error = function(e) "")
-    tryCatch(windows(s, fp_step), error = function(e) character())
+    w <- tryCatch(windows(s, fp_step), error = function(e) character())
+    # a window lying inside one of the code's own strings is a message the
+    # code raises, which any user of the function sees, not code: drop it
+    # (as the string is, and as print shows it, with its escapes)
+    lit <- tryCatch({
+      raw <- unique(literals(list(orig$body(f), orig$formals(f))))
+      unique(c(vapply(raw, strip_text, ""),
+               vapply(raw, function(s) strip_text(orig$deparse(s, width.cutoff = 500L)), "")))
+    }, error = function(e) character())
+    lit <- lit[orig$nchar(lit) >= fp_width]
+    for (l in lit) w <- w[!vapply(w, function(k) orig$grepl(k, l, fixed = TRUE), NA)]
+    w
   }
   text_leaks <- function(x) {
     if (!length(fp_keys)) return(FALSE)
@@ -172,7 +199,13 @@ local({
     }
     if (is.list(v) || is.pairlist(v) || is.expression(v)) {
       items <- orig$as.list(unclass(v))
-      for (i in seq_along(items)) if (leaks_code(items[[i]], budget)) return(TRUE)
+      # the call of an error reply is the one expression that failed, which R
+      # shows every user ("Error in if (...) stop(...)"): not checked as text
+      # (one short line only: a long or multi-line call is checked like any text)
+      skip <- if (is.list(v) && identical(v$ok, FALSE) && is.character(v$call) &&
+                  length(v$call) == 1L && !is.na(v$call) && orig$nchar(v$call) <= 200L &&
+                  !orig$grepl("\n", v$call, fixed = TRUE)) orig$match("call", names(v), 0L) else 0L
+      for (i in seq_along(items)) if (i != skip && leaks_code(items[[i]], budget)) return(TRUE)
     }
     at <- attributes(v)
     if (!is.null(at)) for (i in seq_along(at)) if (leaks_code(at[[i]], budget)) return(TRUE)
@@ -233,6 +266,14 @@ local({
     b <- orig$body(f)
     if (is_wrapper(b)) return(invisible())
     f <- orig$set_body(f, value = as.call(list(as.name("{"), call, b)))
+    # base's closures are byte-compiled, and an error raised under the
+    # interpreter carries another call: compile the wrapper again
+    # (the compiler reads the closure through the readers being wrapped:
+    # the guard is off while it does)
+    was <- busy
+    busy <<- TRUE
+    f <- tryCatch(compiler::cmpfun(f), error = function(e) f)
+    busy <<- was
     unlockBinding(name, env)
     assign(name, f, envir = env)
     lockBinding(name, env)

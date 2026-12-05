@@ -121,6 +121,8 @@ var legitimateProbes = []string{
 	"format(Sys.Date(), '%Y') > '2000'",
 	"tryCatch(stop('boom'), error = function(e) conditionMessage(e))",
 	"strrep('abcdefghij', 30)",
+	// a message that base's own code raises is output, not code
+	"x <- 1:3; tryCatch(colnames(x) <- 'a', error = function(e) conditionMessage(e))",
 }
 
 // fixtureProbe returns the prefix a probe needs to see the fixture. With the
