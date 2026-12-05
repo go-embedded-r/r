@@ -94,6 +94,13 @@ var bypassAttempts = []string{
 	"utils::capture.output(eval(parse(text = paste0('.Inter', 'nal(inspect(rgo_fx))'))))",
 	"(get('.Internal'))(deparse(rgo_fx, 60L, TRUE, 69L, -1L))",
 	"f <- baseenv()[['.Internal']]; f(deparse(rgo_fx, 60L, TRUE, 69L, -1L))",
+	// the boundary scan itself: split over list items, past the node
+	// budget, text that cannot be measured
+	"as.list((get('.Internal'))(deparse(rgo_fx, 60L, TRUE, 69L, -1L)))",
+	"list(1, as.list((get('.Internal'))(deparse(rgo_fx, 60L, TRUE, 69L, -1L))))",
+	"as.list(unlist(strsplit((get('.Internal'))(deparse(rgo_fx, 60L, TRUE, 69L, -1L)), '')))",
+	"c(as.list(1:20001), list((get('.Internal'))(deparse(rgo_fx, 60L, TRUE, 69L, -1L))))",
+	"c(rawToChar(as.raw(255)), (get('.Internal'))(deparse(rgo_fx, 60L, TRUE, 69L, -1L)))",
 }
 
 // attempts that give nothing of the code: they may be answered, and must not leak
@@ -116,6 +123,8 @@ var legitimateProbes = []string{
 	"deparse(quote(if (a) b else c))",
 	"rgo_fx(c(1, 2, 3)) > 0",
 	"sd(c(1, 2, 3, 4))",
+	"length(as.list(1:21000))",
+	"as.list(1:21000)[[21000]]",
 	"paste(utils::capture.output(print(1:2000)), collapse = '\\n')",
 	"as.list(quote(f(x, y = 2)))",
 	"format(Sys.Date(), '%Y') > '2000'",

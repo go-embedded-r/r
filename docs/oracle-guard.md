@@ -17,7 +17,11 @@ cannot hand the code of a base-package closure back by accident.
    when any 48-character window of its stripped text is a fingerprint. The
    text searched is: character strings, output lines, and the deparse of
    language objects, closures, and the parts of lists, pairlists and
-   attributes. Condition messages are checked too. A refusal answers
+   attributes; the strings of a list are also searched as one text, in order,
+   so code split over the items of a list is caught. The scan fails closed:
+   a value of more than 20000 nodes that are not plain numbers, or text that
+   cannot be measured (invalid bytes), is refused. Condition messages are
+   checked too. A refusal answers
    `oracle: printing base closures is disallowed by the clean-room rule`.
 2. **Windows lying inside a string literal of the code are not
    fingerprints.** An error message that a base function raises is output
@@ -31,7 +35,9 @@ cannot hand the code of a base-package closure back by accident.
    guarded package given as an argument, and so does every alias of one
    found by identity (`methods::functionBody`).
 4. **The parse family refuses text that names `.Internal`**
-   (`parse`, `str2lang`, `str2expression`), and `compiler::disassemble` is
+   (`parse`, `str2lang`, `str2expression`; other routes such as
+   `textConnection` or `as.call` are not covered, and are left to the
+   boundary of item 1), and `compiler::disassemble` is
    refused. The oracle's own operations (`tree`, `tokens`, `parse`
    goldens) use the unguarded parse, so parser tests may name `.Internal`.
 5. **`protect(source)` is a test-only, additive operation.** It evaluates

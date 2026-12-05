@@ -104,8 +104,9 @@ local({
   }
   # does v hold a base closure, in itself, its elements or its attributes?
   holds_base_closure <- function(v, budget = new.env()) {
+    if (is.atomic(v) && is.null(attributes(v))) return(FALSE)
     budget$n <- (if (is.null(budget$n)) 0L else budget$n) + 1L
-    if (budget$n > 20000L) return(FALSE)
+    if (budget$n > 20000L) return(TRUE)
     if (orig$is.function(v)) return(is_base_closure(v))
     if (is.environment(v) || is.null(v) || (is.atomic(v) && is.null(attributes(v)))) return(FALSE)
     items <- if (is.list(v) || is.pairlist(v) || is.call(v) || is.expression(v)) orig$as.list(unclass(v)) else list()
@@ -135,7 +136,7 @@ local({
   # printed as a character vector, one short line per element, still matches
   strip_text <- function(x) {
     s <- orig$gsub("[[:space:]]+", "", orig$paste(x, collapse = ""), useBytes = TRUE)
-    orig$gsub("\\[[0-9]+\\]|[\"\\\\]", "", s, useBytes = TRUE)
+    orig$gsub("\\[+[0-9]+\\]+|[\"\\\\]", "", s, useBytes = TRUE)
   }
   windows <- function(s, step) {
     n <- orig$nchar(s)
@@ -171,8 +172,11 @@ local({
   }
   text_leaks <- function(x) {
     if (!length(fp_keys)) return(FALSE)
-    s <- tryCatch(strip_text(x), error = function(e) "")
-    n <- tryCatch(orig$nchar(s), error = function(e) 0L)
+    # text that cannot be measured (invalid bytes) cannot be judged: refuse it
+    s <- tryCatch(strip_text(x), error = function(e) NULL)
+    if (is.null(s)) return(TRUE)
+    n <- tryCatch(orig$nchar(s), error = function(e) NULL)
+    if (is.null(n)) return(TRUE)
     if (is.na(n) || n < fp_width) return(FALSE)
     from <- 1L
     while (from <= n - fp_width + 1L) {
@@ -184,9 +188,34 @@ local({
     }
     FALSE
   }
+  # every string a value holds, in order, so that code split over the items
+  # of a list (one line per element) is searched as one text
+  chars_of <- function(v, out, budget) {
+    if (is.character(v)) {
+      out$v <- c(out$v, v)
+    } else if (is.list(v) || is.pairlist(v) || is.expression(v)) {
+      budget$n <- budget$n + 1L
+      if (budget$n > 20000L) { out$over <- TRUE; return(invisible()) }
+      items <- orig$as.list(unclass(v))
+      for (i in seq_along(items)) chars_of(items[[i]], out, budget)
+    }
+    invisible()
+  }
+  # the guard fails closed: a value too large to be searched is refused
   leaks_code <- function(v, budget = new.env()) {
+    if (is.atomic(v) && !is.character(v) && is.null(attributes(v))) return(FALSE)
     budget$n <- (if (is.null(budget$n)) 0L else budget$n) + 1L
-    if (budget$n > 20000L) return(FALSE)
+    if (budget$n > 20000L) return(TRUE)
+    if (is.list(v) && is.null(budget$joined)) {
+      budget$joined <- TRUE
+      out <- new.env()
+      out$v <- character()
+      bud <- new.env()
+      bud$n <- 0L
+      chars_of(v, out, bud)
+      if (isTRUE(out$over)) return(TRUE)
+      if (length(out$v) > 1L && text_leaks(out$v)) return(TRUE)
+    }
     if (is.character(v)) {
       if (length(v) && text_leaks(v)) return(TRUE)
     } else if (is.environment(v) || is.null(v) || is.symbol(v)) {
