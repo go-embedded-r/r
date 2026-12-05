@@ -71,7 +71,7 @@ local({
                deparse = deparse, parse = parse, gsub = gsub, grepl = grepl,
                substring = substring, nchar = nchar, paste = paste, match = match,
                format = format, as.character = as.character,
-               env_list = as.list.environment)
+               env_list = as.list.environment, parent = parent.env)
   # the operations below parse the text of a request with the parse as R has
   # it: the parse the requests can reach is wrapped (see guard_text), and a
   # parser test may well parse a text that names .Internal
@@ -209,6 +209,14 @@ local({
       if (budget$n > 20000L) { out$over <- TRUE; return(invisible()) }
       items <- orig$env_list(v, all.names = TRUE, sorted = TRUE)
       for (i in seq_along(items)) chars_of(items[[i]], out, budget)
+      # serialize writes the parents too, up to the global or a package's
+      chars_of(orig$parent(v), out, budget)
+    } else if (orig$is.function(v)) {
+      # and a closure's environment
+      budget$n <- budget$n + 1L
+      if (budget$n > 20000L) { out$over <- TRUE; return(invisible()) }
+      e <- orig$environment(v)
+      if (!is.null(e)) chars_of(e, out, budget)
     } else if (is.list(v) || is.pairlist(v) || is.expression(v) || is.language(v)) {
       budget$n <- budget$n + 1L
       if (budget$n > 20000L) { out$over <- TRUE; return(invisible()) }
@@ -246,7 +254,7 @@ local({
       budget$seen[[key]] <- TRUE
       items <- orig$env_list(v, all.names = TRUE, sorted = TRUE)
       for (i in seq_along(items)) if (leaks_code(items[[i]], budget)) return(TRUE)
-      return(FALSE)
+      return(leaks_code(orig$parent(v), budget))
     } else if (is.null(v)) {
       return(FALSE)
     } else if (orig$is.function(v) || is.language(v) || is.expression(v)) {
@@ -254,6 +262,10 @@ local({
       if (!is.null(t) && text_leaks(t)) return(TRUE)
     } else if (is.atomic(v) && is.null(attributes(v))) {
       return(FALSE)
+    }
+    if (orig$is.function(v)) {
+      e <- orig$environment(v)
+      if (!is.null(e) && leaks_code(e, budget)) return(TRUE)
     }
     if (is.list(v) || is.pairlist(v) || is.expression(v)) {
       items <- orig$as.list(unclass(v))

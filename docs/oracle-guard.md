@@ -18,7 +18,9 @@ cannot hand the code of a base-package closure back by accident.
    text searched is: character strings, output lines, and the deparse of
    language objects, closures, and the parts of lists, pairlists and
    attributes, symbols and the objects of an environment a probe built (not a
-   package's or the global one); the strings of a value, its items and its
+   package's or the global one), followed through their parents and through
+   the environment of a closure up to the global, a package's or the base one
+   (cycles and the node budget are bounded); the strings of a value, its items and its
    attributes are also searched as one text, in order, so code split over the
    items of a list or over attributes is caught. The scan fails closed:
    a value of more than 20000 nodes that are not plain numbers, or text that

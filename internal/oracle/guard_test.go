@@ -103,6 +103,8 @@ var bypassAttempts = []string{
 	"as.name(paste((get('.Internal'))(deparse(rgo_fx, 60L, TRUE, 69L, -1L)), collapse = ' '))",
 	"e <- new.env(); e$f <- rgo_fx; e",
 	"e <- new.env(); local(f <- rgo_fx, e); list(e)",
+	"f <- rgo_fx; g <- function() 1; g",
+	"e2 <- new.env(); e2$f <- rgo_fx; e <- new.env(parent = e2); e",
 	"x <- 1; for (i in 1:30) attr(x, paste0('a', i)) <- (get('.Internal'))(deparse(rgo_fx, 60L, TRUE, 69L, -1L))[i]; x",
 	"c(rawToChar(as.raw(255)), (get('.Internal'))(deparse(rgo_fx, 60L, TRUE, 69L, -1L)))",
 }
@@ -129,6 +131,9 @@ var legitimateProbes = []string{
 	"sd(c(1, 2, 3, 4))",
 	"e <- new.env(); e$a <- 1; e$s <- 'text'; e",
 	"as.name('abc')",
+	"g <- function() 1; g",
+	"k <- 2; g <- function(x) x + k; g",
+	"e2 <- new.env(); e2$a <- 1; e <- new.env(parent = e2); e",
 	"length(as.list(1:21000))",
 	"as.list(1:21000)[[21000]]",
 	"paste(utils::capture.output(print(1:2000)), collapse = '\\n')",
