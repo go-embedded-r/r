@@ -24,8 +24,22 @@ local({
   if (exists(".rgo_stdin", envir = globalenv(), inherits = FALSE)) rm(".rgo_stdin", envir = globalenv())
   reply_con <- stdout()
 
+  # a reply is checked here, last, whatever produced it (see the boundary below)
+  # The reply is serialized once; the bytes that are checked are the bytes
+  # that are sent. Any error, or a limit exceeded, refuses the reply.
+  boundary <- function(x) {
+    if (!is.null(x$ready) || busy) return(orig$serialize(x, NULL, xdr = TRUE, version = 3L))
+    busy <<- TRUE
+    on.exit(busy <<- FALSE)
+    b <- tryCatch(checked_bytes(x), error = function(e) NULL)
+    if (is.null(b))
+      b <- orig$serialize(list(ok = FALSE, class = c("simpleError", "error", "condition"),
+                               message = refusal), NULL, xdr = TRUE, version = 3L)
+    b
+  }
+
   send <- function(x) {
-    bytes <- serialize(x, NULL, xdr = TRUE, version = 3L)
+    bytes <- boundary(x)
     cat(paste(as.character(bytes), collapse = ""), "\n", sep = "", file = reply_con)
     flush(reply_con)
   }
@@ -56,7 +70,15 @@ local({
   orig <- list(serialize = serialize, body = body, as.list = as.list,
                set_body = `body<-`, topenv = topenv, envname = environmentName,
                environment = environment, is.function = is.function,
-               is.primitive = is.primitive, formals = formals)
+               is.primitive = is.primitive, formals = formals,
+               deparse = deparse, parse = parse, gsub = gsub, grepl = grepl,
+               substring = substring, nchar = nchar, paste = paste, match = match,
+               format = format, as.character = as.character,
+               env_list = as.list.environment, parent = parent.env)
+  # the operations below parse the text of a request with the parse as R has
+  # it: the parse the requests can reach is wrapped (see guard_text), and a
+  # parser test may well parse a text that names .Internal
+  parse <- orig$parse
   # a cheap key for the body, then identical() decides
   body_key <- function(b) {
     s <- orig$serialize(b, NULL, version = 3L)
@@ -65,7 +87,9 @@ local({
   }
   # a reader as wrapped: its body starts with the guard (serializing it would
   # drag in the guard's environment, so it is recognised by that first step)
-  is_wrapper <- function(b) is.call(b) && length(b) >= 2L && identical(b[[2L]], guard_call)
+  is_wrapper <- function(b)
+    is.call(b) && length(b) >= 2L &&
+      (identical(b[[2L]], guard_call) || identical(b[[2L]], text_call) || identical(b[[2L]], deny_call))
   registry <- NULL  # built below, once the readers are wrapped (their bodies change)
   busy <- FALSE
   is_base_closure <- function(f) {
@@ -85,8 +109,9 @@ local({
   }
   # does v hold a base closure, in itself, its elements or its attributes?
   holds_base_closure <- function(v, budget = new.env()) {
+    if (is.atomic(v) && is.null(attributes(v))) return(FALSE)
     budget$n <- (if (is.null(budget$n)) 0L else budget$n) + 1L
-    if (budget$n > 20000L) return(FALSE)
+    if (budget$n > 20000L) return(TRUE)
     if (orig$is.function(v)) return(is_base_closure(v))
     if (is.environment(v) || is.null(v) || (is.atomic(v) && is.null(attributes(v)))) return(FALSE)
     items <- if (is.list(v) || is.pairlist(v) || is.call(v) || is.expression(v)) orig$as.list(unclass(v)) else list()
@@ -97,11 +122,207 @@ local({
       if (holds_base_closure(at[[i]], budget)) return(TRUE)
     FALSE
   }
+  # ---- the boundary: what leaves the oracle is checked, whatever produced it
+  # The readers above are a list; this check is not. Every reply (and every
+  # value an operation returns) is searched for the TEXT of the packages' R
+  # code: each closure of the packages is deparsed once, its text stripped of
+  # everything but the printable ASCII characters, and fingerprinted by windows
+  # of fp_width characters taken every fp_step characters. The reply is
+  # serialized (the bytes that are sent) and those bytes are reduced the same
+  # way; it is refused when any fp_width-character window of the result is a
+  # fingerprint, that is when it carries about fp_width + fp_step consecutive
+  # characters of that code. serialize() writes everything a reply can reach,
+  # except the environments it writes as references (global, base, empty,
+  # namespaces, package:*), so no traversal of the value is written here.
+  # See docs/oracle-guard.md.
+  fp_width <- 48L
+  fp_step <- 16L
+  fp_keys <- character()
+  fp_chunk <- 100000L
+  scan_ready <- FALSE
+  # bounds: a reply of more than reply_max bytes, with more than hook_max
+  # anonymous environments, or whose check takes longer than scan_seconds
+  # is refused
+  reply_max <- 8388608L
+  hook_max <- 20000L
+  scan_seconds <- 30
+  # everything but the printable ASCII characters (white space, control and
+  # non-ASCII bytes), then quotes, backslashes and the [N] index prefixes of a
+  # printed vector, are dropped on both sides (the code's and the reply's), so
+  # that code printed as a character vector, one short line per element, still
+  # matches
+  strip_text <- function(x) {
+    s <- orig$gsub("[^!-~]+", "", orig$paste(x, collapse = ""), useBytes = TRUE)
+    orig$gsub("\\[+[0-9]+\\]+|[\"\\\\]", "", s, useBytes = TRUE)
+  }
+  windows <- function(s, step) {
+    n <- orig$nchar(s)
+    if (is.na(n) || n < fp_width) return(character())
+    st <- seq.int(1L, n - fp_width + 1L, by = step)
+    orig$substring(s, st, st + fp_width - 1L)
+  }
+  # the fingerprints of one closure
+  # the strings a piece of code holds (its messages and constants)
+  literals <- function(e, out = new.env()) {
+    if (is.character(e)) {
+      out$v <- c(out$v, e)
+    } else if (is.call(e) || is.pairlist(e) || is.expression(e) || is.list(e)) {
+      items <- orig$as.list(e)
+      for (i in seq_along(items)) tryCatch(literals(items[[i]], out), error = function(c) NULL)
+    }
+    out$v
+  }
+  fingerprints <- function(f) {
+    # the body only: the signature (formals and defaults) is documented and
+    # printed by args(), so a window lying in it is no code
+    s <- tryCatch(strip_text(orig$deparse(orig$body(f), width.cutoff = 500L)), error = function(e) "")
+    w <- tryCatch(windows(s, fp_step), error = function(e) character())
+    # a window lying inside one of the code's own strings is a message the
+    # code raises, which any user of the function sees, not code: drop it
+    # (as the string is, and as print shows it, with its escapes)
+    lit <- tryCatch({
+      raw <- unique(literals(list(orig$body(f), orig$formals(f))))
+      unique(c(vapply(raw, strip_text, ""),
+               vapply(raw, function(s) strip_text(orig$deparse(s, width.cutoff = 500L)), "")))
+    }, error = function(e) character())
+    lit <- lit[orig$nchar(lit) >= fp_width]
+    for (l in lit) w <- w[!vapply(w, function(k) orig$grepl(k, l, fixed = TRUE), NA)]
+    w
+  }
+  # does a stripped text (printable ASCII only) hold a fingerprint? A scan
+  # that cannot run answers TRUE, once the fingerprints are built.
+  window_hit <- function(s) {
+    if (!length(fp_keys)) return(scan_ready)
+    n <- tryCatch(orig$nchar(s, type = "bytes"), error = function(e) NULL)
+    if (is.null(n) || is.na(n)) return(TRUE)
+    if (n < fp_width) return(FALSE)
+    from <- 1L
+    while (from <= n - fp_width + 1L) {
+      to <- min(from + fp_chunk - 1L, n - fp_width + 1L)
+      st <- from:to
+      w <- orig$substring(s, st, st + fp_width - 1L)
+      if (any(orig$match(w, fp_keys, 0L) > 0L)) return(TRUE)
+      from <- to + 1L
+    }
+    FALSE
+  }
+  text_leaks <- function(x) {
+    s <- tryCatch(strip_text(x), error = function(e) NULL)
+    if (is.null(s)) return(TRUE)
+    window_hit(s)
+  }
+  # The text of a serialized reply: the bytes serialize() wrote, less the
+  # 8-byte headers of the strings and vectors (4 flag bytes, 4 length bytes:
+  # a length of 33 to 126 is a printable byte that would sit between two
+  # strings), then only the printable ASCII bytes. A header is recognised by a
+  # NUL, a type byte of a string or a vector, and a NUL after it: a string
+  # holds no NUL, so what is dropped is never a string's text. The text of
+  # strings, of symbols, of raw vectors and of integer vectors holding one
+  # character per element comes out as one run, whatever the nesting.
+  # serialize() writes a symbol or an environment once and then a REFSXP
+  # (flags 0, index in two bytes, 255; a following int when the index is 0)
+  # naming it by its place in the order of first appearance. That table is
+  # kept as the bytes are scanned (symbols, environments, namespaces and
+  # packages each take the next index; the payload of a raw vector is another
+  # stream and is left out of it), and a reference is replaced by the text of
+  # the symbol it names, so a name written once and repeated reads as text.
+  bytes_text <- function(b) {
+    n <- length(b)
+    bi <- as.integer(b)
+    printable <- bi >= 33L & bi <= 126L
+    if (n < 12L) return(rawToChar(b[printable]))
+    m <- n - 7L
+    hd <- logical(n)
+    i <- which(bi[1:m] == 0L & bi[4:(m + 3L)] %in% c(9L, 10L, 13L, 14L, 15L, 16L, 19L, 20L, 24L) &
+               bi[5:(m + 4L)] == 0L)
+    for (k in 0:7) hd[i + k] <- TRUE
+    inraw <- logical(n)
+    end <- 0L
+    for (p in i[bi[i + 3L] == 24L]) if (p > end) {
+      len <- bi[p + 5L] * 65536L + bi[p + 6L] * 256L + bi[p + 7L]
+      if (len > 0L && p + 8L <= n) inraw[(p + 8L):min(n, p + 7L + len)] <- TRUE
+      end <- p + 7L + len
+    }
+    sp <- which(bi[1:m] == 0L & bi[2:(m + 1L)] == 0L & bi[3:(m + 2L)] == 0L & bi[4:(m + 3L)] == 1L &
+                bi[5:(m + 4L)] == 0L & bi[8:n] == 9L)
+    sp <- sp[!inraw[sp] & sp + 11L <= n]
+    stext <- vapply(sp, function(s) {
+      len <- bi[s + 9L] * 65536L + bi[s + 10L] * 256L + bi[s + 11L]
+      if (len <= 0L || s + 11L + len > n) return("")
+      x <- b[(s + 12L):(s + 11L + len)]
+      rawToChar(x[x >= as.raw(33L) & x <= as.raw(126L)])
+    }, "")
+    ep <- which(bi[1:m] == 0L & bi[2:(m + 1L)] == 0L & bi[3:(m + 2L)] %in% c(0L, 2L) & bi[4:(m + 3L)] == 4L &
+                bi[5:(m + 4L)] == 0L & bi[6:(m + 5L)] == 0L & bi[7:(m + 6L)] == 0L & bi[8:n] %in% c(0L, 1L))
+    ep <- ep[!hd[ep] & !inraw[ep]]
+    np <- which(bi[1:m] == 0L & bi[2:(m + 1L)] == 0L & bi[3:(m + 2L)] == 0L & bi[4:(m + 3L)] %in% c(247L, 249L, 250L))
+    np <- np[!hd[np] & !inraw[np]]
+    tp <- c(sp, ep, np)
+    tt <- c(stext, character(length(ep) + length(np)))[order(tp)]
+    drop <- hd
+    for (k in 0:3) drop[sp + k] <- TRUE
+    rq <- which(bi[1:(n - 3L)] == 0L & bi[4:n] == 255L)
+    rq <- rq[!hd[rq] & !inraw[rq]]
+    for (k in 0:3) drop[rq + k] <- TRUE
+    keep <- printable & !drop
+    if (!length(rq)) return(rawToChar(b[keep]))
+    idx <- bi[rq + 1L] * 256L + bi[rq + 2L]
+    ext <- which(idx == 0L & rq + 7L <= n)
+    for (k in ext) {
+      q <- rq[k]
+      idx[k] <- bi[q + 5L] * 65536L + bi[q + 6L] * 256L + bi[q + 7L]
+      drop[q + 4:7] <- TRUE
+    }
+    keep <- printable & !drop
+    idx[idx < 1L] <- NA_integer_
+    repl <- tt[idx]
+    repl[is.na(repl)] <- ""
+    kp <- which(keep)
+    pieces <- split(b[kp], factor(findInterval(kp, rq), levels = 0:length(rq)))
+    paste0(vapply(pieces, rawToChar, ""), c(repl, ""), collapse = "")
+  }
+  # The bytes of a reply if they may leave, NULL if not. serialize() calls
+  # the hook once for each environment it writes whole (every one but global,
+  # base, empty, a namespace or a package:*, which it writes as a name), so
+  # the closures held in any such frame are found without a walk here; the
+  # hook returns NULL, which leaves the environment to be written as usual.
+  checked_bytes <- function(x) {
+    if (!scan_ready || !length(fp_keys)) return(NULL)
+    setTimeLimit(elapsed = scan_seconds, transient = TRUE)
+    on.exit(setTimeLimit(cpu = Inf, elapsed = Inf, transient = TRUE))
+    if (holds_base_closure(x)) return(NULL)
+    refused <- FALSE
+    envs <- 0L
+    hook <- function(e) {
+      envs <<- envs + 1L
+      if (envs > hook_max) refused <<- TRUE
+      if (!refused) for (item in orig$env_list(e, all.names = TRUE))
+        if (holds_base_closure(item)) { refused <<- TRUE; break }
+      NULL
+    }
+    b <- orig$serialize(x, NULL, ascii = FALSE, xdr = TRUE, version = 3L, refhook = hook)
+    if (refused || length(b) > reply_max) return(NULL)
+    # the call of an error reply is the one expression that failed, which R
+    # prints to every user (contract item 2): it is left out of the scan, and
+    # of nothing else, and is sent as it is
+    sb <- b
+    # (also when it is the value of an ok reply, as evalcase answers it)
+    blank <- function(r) is.list(r) && identical(r$ok, FALSE) && is.character(r$call)
+    if (blank(x)) {
+      x$call <- ""
+      sb <- orig$serialize(x, NULL, ascii = FALSE, xdr = TRUE, version = 3L)
+    } else if (is.list(x) && blank(x$value)) {
+      x$value$call <- ""
+      sb <- orig$serialize(x, NULL, ascii = FALSE, xdr = TRUE, version = 3L)
+    }
+    if (window_hit(strip_text(bytes_text(sb)))) return(NULL)
+    b
+  }
   refuse_value <- function(v) {
     if (!busy) {
       busy <<- TRUE
       on.exit(busy <<- FALSE)
-      if (holds_base_closure(v)) stop(refusal, call. = FALSE)
+      if (is.null(tryCatch(checked_bytes(v), error = function(e) NULL))) stop(refusal, call. = FALSE)
     }
     invisible(v)
   }
@@ -124,19 +345,51 @@ local({
     invisible()
   }
   guard_call <- as.call(list(guard_args, quote(environment())))
+  # the parse family: a text that names .Internal is refused (guard_source
+  # does this for the source of a request; this is for the text a request
+  # parses itself, eval(parse(text = ".Int" ...)))
+  guard_text <- function(env) {
+    if (busy) return(invisible())
+    for (nm in ls(env, all.names = TRUE)) {
+      if (nm == "..." || eval(call("missing", as.name(nm)), env)) next
+      v <- get(nm, envir = env, inherits = FALSE)
+      if (is.character(v) && any(orig$grepl(".Internal", v, fixed = TRUE, useBytes = TRUE)))
+        stop(refusal, call. = FALSE)
+    }
+    invisible()
+  }
+  text_call <- as.call(list(guard_text, quote(environment())))
+  # a function that computes code text and has no use here is refused outright
+  guard_deny <- function(env) stop(refusal, call. = FALSE)
+  deny_call <- as.call(list(guard_deny, quote(environment())))
   guard_source <- function(exprs) {
     if (any(all.names(exprs) %in% ".Internal"))
       stop(refusal, call. = FALSE)
     exprs
   }
-  wrap <- function(env, name) {
+  wrap <- function(env, name, call = guard_call) {
     f <- get0(name, envir = env, inherits = FALSE)
     if (is.null(f) || !orig$is.function(f) || orig$is.primitive(f)) return(invisible())
     b <- orig$body(f)
-    f <- orig$set_body(f, value = as.call(list(as.name("{"), guard_call, b)))
+    if (is_wrapper(b)) return(invisible())
+    f <- orig$set_body(f, value = as.call(list(as.name("{"), call, b)))
+    # base's closures are byte-compiled, and an error raised under the
+    # interpreter carries another call: compile the wrapper again
+    # (the compiler reads the closure through the readers being wrapped:
+    # the guard is off while it does)
+    was <- busy
+    busy <<- TRUE
+    f <- tryCatch(compiler::cmpfun(f), error = function(e) f)
+    busy <<- was
     unlockBinding(name, env)
     assign(name, f, envir = env)
     lockBinding(name, env)
+  }
+  # the environments a package's functions are reached through
+  reach <- function(pkg) {
+    ns <- tryCatch(asNamespace(pkg), error = function(e) NULL)
+    at <- tryCatch(as.environment(paste0("package:", pkg)), error = function(e) NULL)
+    Filter(Negate(is.null), list(ns, at))
   }
   readers <- list(
     base = c("print", "print.default", "print.function", "deparse", "deparse1",
@@ -145,26 +398,48 @@ local({
              "saveRDS", "save", "as.character.default", "show"),
     utils = "str",
     methods = c("show", "showDefault"))
-  for (pkg in names(readers)) {
-    where <- tryCatch(list(asNamespace(pkg), as.environment(paste0("package:", pkg))),
-                      error = function(e) list())
-    for (env in where) for (nm in readers[[pkg]]) tryCatch(wrap(env, nm), error = function(e) NULL)
-  }
+  # the readers as they are before any is wrapped: a reader reached by another
+  # name (methods::functionBody is body, copied) is found by identity, not
+  # by the list
+  reader_fns <- list()
+  for (pkg in names(readers))
+    for (env in reach(pkg)) for (nm in readers[[pkg]]) {
+      f <- get0(nm, envir = env, inherits = FALSE)
+      if (orig$is.function(f) && !orig$is.primitive(f)) reader_fns[[length(reader_fns) + 1L]] <- f
+    }
+  for (pkg in names(readers))
+    for (env in reach(pkg)) for (nm in readers[[pkg]]) tryCatch(wrap(env, nm), error = function(e) NULL)
+  for (pkg in intersect(guard_pkgs, loadedNamespaces()))
+    for (env in reach(pkg)) for (nm in ls(env, all.names = TRUE)) tryCatch({
+      f <- get0(nm, envir = env, inherits = FALSE)
+      if (orig$is.function(f) && !orig$is.primitive(f))
+        for (r in reader_fns) if (identical(f, r)) { wrap(env, nm); break }
+    }, error = function(e) NULL)
+  # the parse family, and the one function that computes code text for nothing else
+  for (nm in c("parse", "str2lang", "str2expression")) tryCatch(wrap(asNamespace("base"), nm, text_call), error = function(e) NULL)
+  for (env in reach("compiler")) tryCatch(wrap(env, "disassemble", deny_call), error = function(e) NULL)
   # every function of the packages as it now is (the wrapped readers included)
   registry <- new.env(hash = TRUE, parent = emptyenv())
+  fp_found <- list()
   for (pkg in intersect(guard_pkgs, loadedNamespaces())) {
     ns <- asNamespace(pkg)
     for (nm in ls(ns, all.names = TRUE)) {
       f <- tryCatch(get0(nm, envir = ns, inherits = FALSE), error = function(e) NULL)
-      if (orig$is.function(f) && !orig$is.primitive(f)) tryCatch({
-        b <- orig$body(f)
-        if (is_wrapper(b)) stop("recognised by its guard")
-        k <- body_key(b)$key
-        assign(k, c(get0(k, envir = registry, inherits = FALSE),
-                    list(list(body = b, formals = orig$formals(f)))), envir = registry)
-      }, error = function(e) NULL)
+      if (orig$is.function(f) && !orig$is.primitive(f)) {
+        fp_found[[length(fp_found) + 1L]] <- fingerprints(f)
+        tryCatch({
+          b <- orig$body(f)
+          if (is_wrapper(b)) stop("recognised by its guard")
+          k <- body_key(b)$key
+          assign(k, c(get0(k, envir = registry, inherits = FALSE),
+                      list(list(body = b, formals = orig$formals(f)))), envir = registry)
+        }, error = function(e) NULL)
+      }
     }
   }
+  fp_keys <- unique(unlist(fp_found, use.names = FALSE))
+  scan_ready <- TRUE
+  rm(fp_found)
 
   # Run expr with output and warnings captured; never lets a condition out.
   guarded <- function(expr) {
@@ -180,6 +455,11 @@ local({
         warning = function(w) {
           warnings <<- c(warnings, conditionMessage(w))
           invokeRestart("muffleWarning")
+        },
+        # a message goes to standard error, which no reply carries: it is
+        # checked, then left alone
+        message = function(m) {
+          if (!busy && text_leaks(conditionMessage(m))) stop(refusal, call. = FALSE)
         }
       ),
       error = failure
@@ -401,6 +681,31 @@ local({
     # sleep(seconds): for the timeout test.
     sleep = function(args) {
       guarded(Sys.sleep(as.numeric(args[[1L]])))
+    },
+    # protect(source): for the tests of the guard. The expressions are
+    # evaluated in an environment whose parent is baseenv(), so that the
+    # closures they define are protected as R's own are, and their text is
+    # fingerprinted; each is also bound in the global environment, where a
+    # request finds it. It only ever adds protection. The value is the names.
+    protect = function(args) {
+      guarded({
+        env <- new.env(parent = baseenv())
+        for (e in parse(text = args[[1L]], keep.source = FALSE)) eval(e, env)
+        nms <- ls(env)
+        fp_new <- list()
+        for (nm in nms) {
+          f <- get(nm, envir = env, inherits = FALSE)
+          if (orig$is.function(f)) {
+            fp_new[[length(fp_new) + 1L]] <- fingerprints(f)
+            k <- body_key(orig$body(f))$key
+            assign(k, c(get0(k, envir = registry, inherits = FALSE),
+                        list(list(body = orig$body(f), formals = orig$formals(f)))), envir = registry)
+          }
+          assign(nm, f, envir = globalenv())
+        }
+        fp_keys <<- unique(c(fp_keys, unlist(fp_new, use.names = FALSE)))
+        nms
+      })
     }
   )
 
