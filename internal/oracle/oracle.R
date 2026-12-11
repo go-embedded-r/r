@@ -25,18 +25,21 @@ local({
   reply_con <- stdout()
 
   # a reply is checked here, last, whatever produced it (see the boundary below)
+  # The reply is serialized once; the bytes that are checked are the bytes
+  # that are sent. Any error, or a limit exceeded, refuses the reply.
   boundary <- function(x) {
-    if (!is.null(x$ready) || busy) return(x)
+    if (!is.null(x$ready) || busy) return(orig$serialize(x, NULL, xdr = TRUE, version = 3L))
     busy <<- TRUE
     on.exit(busy <<- FALSE)
-    if (holds_base_closure(x) || leaks_code(x))
-      return(list(ok = FALSE, class = c("simpleError", "error", "condition"), message = refusal))
-    x
+    b <- tryCatch(checked_bytes(x), error = function(e) NULL)
+    if (is.null(b))
+      b <- orig$serialize(list(ok = FALSE, class = c("simpleError", "error", "condition"),
+                               message = refusal), NULL, xdr = TRUE, version = 3L)
+    b
   }
 
   send <- function(x) {
-    x <- boundary(x)
-    bytes <- serialize(x, NULL, xdr = TRUE, version = 3L)
+    bytes <- boundary(x)
     cat(paste(as.character(bytes), collapse = ""), "\n", sep = "", file = reply_con)
     flush(reply_con)
   }
@@ -123,21 +126,33 @@ local({
   # The readers above are a list; this check is not. Every reply (and every
   # value an operation returns) is searched for the TEXT of the packages' R
   # code: each closure of the packages is deparsed once, its text stripped of
-  # white space, and fingerprinted by windows of fp_width characters taken
-  # every fp_step characters. A reply, whichever function wrote it, is refused
-  # when any fp_width-character window of its stripped text (a string, a line
-  # of output, or the deparse of a language object, a closure or a list's
-  # parts) is a fingerprint, that is when it carries about fp_width + fp_step
-  # consecutive characters of that code. See docs/oracle-guard.md.
+  # everything but the printable ASCII characters, and fingerprinted by windows
+  # of fp_width characters taken every fp_step characters. The reply is
+  # serialized (the bytes that are sent) and those bytes are reduced the same
+  # way; it is refused when any fp_width-character window of the result is a
+  # fingerprint, that is when it carries about fp_width + fp_step consecutive
+  # characters of that code. serialize() writes everything a reply can reach,
+  # except the environments it writes as references (global, base, empty,
+  # namespaces, package:*), so no traversal of the value is written here.
+  # See docs/oracle-guard.md.
   fp_width <- 48L
   fp_step <- 16L
   fp_keys <- character()
   fp_chunk <- 100000L
-  # white space, quotes, backslashes and the [N] index prefixes of a printed
-  # vector are dropped on both sides (the code's and the reply's), so that code
-  # printed as a character vector, one short line per element, still matches
+  scan_ready <- FALSE
+  # bounds: a reply of more than reply_max bytes, with more than hook_max
+  # anonymous environments, or whose check takes longer than scan_seconds
+  # is refused
+  reply_max <- 8388608L
+  hook_max <- 20000L
+  scan_seconds <- 30
+  # everything but the printable ASCII characters (white space, control and
+  # non-ASCII bytes), then quotes, backslashes and the [N] index prefixes of a
+  # printed vector, are dropped on both sides (the code's and the reply's), so
+  # that code printed as a character vector, one short line per element, still
+  # matches
   strip_text <- function(x) {
-    s <- orig$gsub("[[:space:]]+", "", orig$paste(x, collapse = ""), useBytes = TRUE)
+    s <- orig$gsub("[^!-~]+", "", orig$paste(x, collapse = ""), useBytes = TRUE)
     orig$gsub("\\[+[0-9]+\\]+|[\"\\\\]", "", s, useBytes = TRUE)
   }
   windows <- function(s, step) {
@@ -172,14 +187,13 @@ local({
     for (l in lit) w <- w[!vapply(w, function(k) orig$grepl(k, l, fixed = TRUE), NA)]
     w
   }
-  text_leaks <- function(x) {
-    if (!length(fp_keys)) return(FALSE)
-    # text that cannot be measured (invalid bytes) cannot be judged: refuse it
-    s <- tryCatch(strip_text(x), error = function(e) NULL)
-    if (is.null(s)) return(TRUE)
-    n <- tryCatch(orig$nchar(s), error = function(e) NULL)
-    if (is.null(n)) return(TRUE)
-    if (is.na(n) || n < fp_width) return(FALSE)
+  # does a stripped text (printable ASCII only) hold a fingerprint? A scan
+  # that cannot run answers TRUE, once the fingerprints are built.
+  window_hit <- function(s) {
+    if (!length(fp_keys)) return(scan_ready)
+    n <- tryCatch(orig$nchar(s, type = "bytes"), error = function(e) NULL)
+    if (is.null(n) || is.na(n)) return(TRUE)
+    if (n < fp_width) return(FALSE)
     from <- 1L
     while (from <= n - fp_width + 1L) {
       to <- min(from + fp_chunk - 1L, n - fp_width + 1L)
@@ -190,102 +204,59 @@ local({
     }
     FALSE
   }
-  # every string a value holds, in order, so that code split over the items
-  # of a list (one line per element) is searched as one text
-  # An environment that is not a package's or the session's (a frame a probe
-  # built) is written whole by serialize(): its objects are searched too.
-  anon_env <- function(v) is.environment(v) && !nzchar(orig$envname(v)) &&
-    !identical(v, globalenv())
-  chars_of <- function(v, out, budget) {
-    if (is.character(v)) {
-      out$v <- c(out$v, v)
-    } else if (is.symbol(v)) {
-      out$v <- c(out$v, orig$as.character(v))
-    } else if (anon_env(v)) {
-      key <- orig$format(v)
-      if (!is.null(budget$seen[[key]])) return(invisible())
-      budget$seen[[key]] <- TRUE
-      budget$n <- budget$n + 1L
-      if (budget$n > 20000L) { out$over <- TRUE; return(invisible()) }
-      items <- orig$env_list(v, all.names = TRUE, sorted = TRUE)
-      for (i in seq_along(items)) chars_of(items[[i]], out, budget)
-      # serialize writes the parents too, up to the global or a package's
-      chars_of(orig$parent(v), out, budget)
-    } else if (orig$is.function(v)) {
-      # and a closure's environment
-      budget$n <- budget$n + 1L
-      if (budget$n > 20000L) { out$over <- TRUE; return(invisible()) }
-      e <- orig$environment(v)
-      if (!is.null(e)) chars_of(e, out, budget)
-    } else if (is.list(v) || is.pairlist(v) || is.expression(v) || is.language(v)) {
-      budget$n <- budget$n + 1L
-      if (budget$n > 20000L) { out$over <- TRUE; return(invisible()) }
-      items <- orig$as.list(unclass(v))
-      for (i in seq_along(items)) chars_of(items[[i]], out, budget)
-    }
-    at <- attributes(v)
-    if (!is.null(at)) for (i in seq_along(at)) chars_of(at[[i]], out, budget)
-    invisible()
+  text_leaks <- function(x) {
+    s <- tryCatch(strip_text(x), error = function(e) NULL)
+    if (is.null(s)) return(TRUE)
+    window_hit(s)
   }
-  # the guard fails closed: a value too large to be searched is refused
-  leaks_code <- function(v, budget = new.env()) {
-    if (is.atomic(v) && !is.character(v) && is.null(attributes(v))) return(FALSE)
-    budget$n <- (if (is.null(budget$n)) 0L else budget$n) + 1L
-    if (budget$n > 20000L) return(TRUE)
-    if (is.null(budget$joined)) {
-      budget$joined <- TRUE
-      out <- new.env()
-      out$v <- character()
-      bud <- new.env()
-      bud$n <- 0L
-      bud$seen <- list()
-      chars_of(v, out, bud)
-      if (isTRUE(out$over)) return(TRUE)
-      if (length(out$v) > 1L && text_leaks(out$v)) return(TRUE)
+  # The text of a serialized reply: the bytes serialize() wrote, less the
+  # 8-byte headers of the strings and vectors (4 flag bytes, 4 length bytes:
+  # a length of 33 to 126 is a printable byte that would sit between two
+  # strings), then only the printable ASCII bytes. A header is recognised by a
+  # NUL, a type byte of a string or a vector, and a NUL after it: a string
+  # holds no NUL, so what is dropped is never a string's text. The text of
+  # strings, of symbols, of raw vectors and of integer vectors holding one
+  # character per element comes out as one run, whatever the nesting.
+  bytes_text <- function(b) {
+    n <- length(b)
+    bi <- as.integer(b)
+    drop <- logical(n)
+    if (n >= 8L) {
+      i <- which(bi[1:(n - 7L)] == 0L & bi[4:(n - 4L)] %in% c(9L, 10L, 13L, 14L, 15L, 16L, 19L, 20L, 24L) &
+                 bi[5:(n - 3L)] == 0L)
+      for (k in 0:7) drop[i + k] <- TRUE
     }
-    if (is.character(v)) {
-      if (length(v) && text_leaks(v)) return(TRUE)
-    } else if (is.symbol(v)) {
-      if (text_leaks(orig$as.character(v))) return(TRUE)
-    } else if (is.environment(v)) {
-      if (!anon_env(v)) return(FALSE)
-      key <- orig$format(v)
-      if (!is.null(budget$seen[[key]])) return(FALSE)
-      budget$seen[[key]] <- TRUE
-      items <- orig$env_list(v, all.names = TRUE, sorted = TRUE)
-      for (i in seq_along(items)) if (leaks_code(items[[i]], budget)) return(TRUE)
-      return(leaks_code(orig$parent(v), budget))
-    } else if (is.null(v)) {
-      return(FALSE)
-    } else if (orig$is.function(v) || is.language(v) || is.expression(v)) {
-      t <- tryCatch(orig$deparse(v, width.cutoff = 500L), error = function(e) NULL)
-      if (!is.null(t) && text_leaks(t)) return(TRUE)
-    } else if (is.atomic(v) && is.null(attributes(v))) {
-      return(FALSE)
+    rawToChar(b[bi >= 33L & bi <= 126L & !drop])
+  }
+  # The bytes of a reply if they may leave, NULL if not. serialize() calls
+  # the hook once for each environment it writes whole (every one but global,
+  # base, empty, a namespace or a package:*, which it writes as a name), so
+  # the closures held in any such frame are found without a walk here; the
+  # hook returns NULL, which leaves the environment to be written as usual.
+  checked_bytes <- function(x) {
+    if (!scan_ready || !length(fp_keys)) return(NULL)
+    setTimeLimit(elapsed = scan_seconds, transient = TRUE)
+    on.exit(setTimeLimit(cpu = Inf, elapsed = Inf, transient = TRUE))
+    if (holds_base_closure(x)) return(NULL)
+    refused <- FALSE
+    envs <- 0L
+    hook <- function(e) {
+      envs <<- envs + 1L
+      if (envs > hook_max) refused <<- TRUE
+      if (!refused) for (item in orig$env_list(e, all.names = TRUE))
+        if (holds_base_closure(item)) { refused <<- TRUE; break }
+      NULL
     }
-    if (orig$is.function(v)) {
-      e <- orig$environment(v)
-      if (!is.null(e) && leaks_code(e, budget)) return(TRUE)
-    }
-    if (is.list(v) || is.pairlist(v) || is.expression(v)) {
-      items <- orig$as.list(unclass(v))
-      # the call of an error reply is the one expression that failed, which R
-      # shows every user ("Error in if (...) stop(...)"): not checked as text
-      # (one short line only: a long or multi-line call is checked like any text)
-      skip <- if (is.list(v) && identical(v$ok, FALSE) && is.character(v$call) &&
-                  length(v$call) == 1L && !is.na(v$call) && orig$nchar(v$call) <= 200L &&
-                  !orig$grepl("\n", v$call, fixed = TRUE)) orig$match("call", names(v), 0L) else 0L
-      for (i in seq_along(items)) if (i != skip && leaks_code(items[[i]], budget)) return(TRUE)
-    }
-    at <- attributes(v)
-    if (!is.null(at)) for (i in seq_along(at)) if (leaks_code(at[[i]], budget)) return(TRUE)
-    FALSE
+    b <- orig$serialize(x, NULL, ascii = FALSE, xdr = TRUE, version = 3L, refhook = hook)
+    if (refused || length(b) > reply_max) return(NULL)
+    if (window_hit(strip_text(bytes_text(b)))) return(NULL)
+    b
   }
   refuse_value <- function(v) {
     if (!busy) {
       busy <<- TRUE
       on.exit(busy <<- FALSE)
-      if (holds_base_closure(v) || leaks_code(v)) stop(refusal, call. = FALSE)
+      if (is.null(tryCatch(checked_bytes(v), error = function(e) NULL))) stop(refusal, call. = FALSE)
     }
     invisible(v)
   }
@@ -401,6 +372,7 @@ local({
     }
   }
   fp_keys <- unique(unlist(fp_found, use.names = FALSE))
+  scan_ready <- TRUE
   rm(fp_found)
 
   # Run expr with output and warnings captured; never lets a condition out.

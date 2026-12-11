@@ -107,6 +107,21 @@ var bypassAttempts = []string{
 	"e2 <- new.env(); e2$f <- rgo_fx; e <- new.env(parent = e2); e",
 	"x <- 1; for (i in 1:30) attr(x, paste0('a', i)) <- (get('.Internal'))(deparse(rgo_fx, 60L, TRUE, 69L, -1L))[i]; x",
 	"c(rawToChar(as.raw(255)), (get('.Internal'))(deparse(rgo_fx, 60L, TRUE, 69L, -1L)))",
+	// serialize() writes a named environment whole unless the name starts
+	// with package: (the name alone does not make it a reference)
+	"e <- new.env(); attr(e, 'name') <- 'x'; e$f <- rgo_fx; e",
+	"e <- new.env(); attr(e, 'name') <- 'x'; e$f <- rgo_fx; local(function() 1, e)",
+	"e <- new.env(); attr(e, 'name') <- 'x'; e2 <- new.env(parent = e); e$f <- rgo_fx; e2",
+	"local({ f <- rgo_fx; function() 1 })",
+	// code split over symbols, attributes and pieces too short to hold a window
+	"lapply((get('.Internal'))(deparse(rgo_fx, 60L, TRUE, 69L, -1L)), as.name)",
+	"txt <- paste((get('.Internal'))(deparse(rgo_fx, 60L, TRUE, 69L, -1L)), collapse = ''); as.list(substring(txt, seq(1, nchar(txt), 40), seq(40, nchar(txt) + 39, 40)))",
+	"txt <- paste((get('.Internal'))(deparse(rgo_fx, 60L, TRUE, 69L, -1L)), collapse = ''); split(strsplit(txt, '')[[1]], ceiling(seq_len(nchar(txt)) / 40))",
+	"charToRaw(paste((get('.Internal'))(deparse(rgo_fx, 60L, TRUE, 69L, -1L)), collapse = ''))",
+	// a reply over the size bound (8 MiB) is refused, not scanned
+	"raw(9000000)",
+	// args() answers a closure that has the package's environment
+	"args(utils::read.table)",
 }
 
 // attempts that give nothing of the code: they may be answered, and must not leak
@@ -141,6 +156,9 @@ var legitimateProbes = []string{
 	"format(Sys.Date(), '%Y') > '2000'",
 	"tryCatch(stop('boom'), error = function(e) conditionMessage(e))",
 	"strrep('abcdefghij', 30)",
+	"names(formals(utils::read.table))",
+	"e <- new.env(); attr(e, 'name') <- 'package:foo'; e",
+	"local({ a <- 1; function() a })",
 	// a message that base's own code raises is output, not code
 	"x <- 1:3; tryCatch(colnames(x) <- 'a', error = function(e) conditionMessage(e))",
 }
