@@ -173,7 +173,9 @@ local({
     out$v
   }
   fingerprints <- function(f) {
-    s <- tryCatch(strip_text(orig$deparse(f, width.cutoff = 500L)), error = function(e) "")
+    # the body only: the signature (formals and defaults) is documented and
+    # printed by args(), so a window lying in it is no code
+    s <- tryCatch(strip_text(orig$deparse(orig$body(f), width.cutoff = 500L)), error = function(e) "")
     w <- tryCatch(windows(s, fp_step), error = function(e) character())
     # a window lying inside one of the code's own strings is a message the
     # code raises, which any user of the function sees, not code: drop it
@@ -217,23 +219,67 @@ local({
   # holds no NUL, so what is dropped is never a string's text. The text of
   # strings, of symbols, of raw vectors and of integer vectors holding one
   # character per element comes out as one run, whatever the nesting.
+  # serialize() writes a symbol or an environment once and then a REFSXP
+  # (flags 0, index in two bytes, 255; a following int when the index is 0)
+  # naming it by its place in the order of first appearance. That table is
+  # kept as the bytes are scanned (symbols, environments, namespaces and
+  # packages each take the next index; the payload of a raw vector is another
+  # stream and is left out of it), and a reference is replaced by the text of
+  # the symbol it names, so a name written once and repeated reads as text.
   bytes_text <- function(b) {
     n <- length(b)
     bi <- as.integer(b)
-    drop <- logical(n)
-    if (n >= 8L) {
-      i <- which(bi[1:(n - 7L)] == 0L & bi[4:(n - 4L)] %in% c(9L, 10L, 13L, 14L, 15L, 16L, 19L, 20L, 24L) &
-                 bi[5:(n - 3L)] == 0L)
-      for (k in 0:7) drop[i + k] <- TRUE
+    printable <- bi >= 33L & bi <= 126L
+    if (n < 12L) return(rawToChar(b[printable]))
+    m <- n - 7L
+    hd <- logical(n)
+    i <- which(bi[1:m] == 0L & bi[4:(m + 3L)] %in% c(9L, 10L, 13L, 14L, 15L, 16L, 19L, 20L, 24L) &
+               bi[5:(m + 4L)] == 0L)
+    for (k in 0:7) hd[i + k] <- TRUE
+    inraw <- logical(n)
+    end <- 0L
+    for (p in i[bi[i + 3L] == 24L]) if (p > end) {
+      len <- bi[p + 5L] * 65536L + bi[p + 6L] * 256L + bi[p + 7L]
+      if (len > 0L && p + 8L <= n) inraw[(p + 8L):min(n, p + 7L + len)] <- TRUE
+      end <- p + 7L + len
     }
-    if (n >= 4L) {
-      # a symbol (flags 0 0 0 1) and a back-reference to a symbol or an
-      # environment already written (0, two index bytes, 255): 4 bytes each, the
-      # index being printable noise between two names
-      j <- which(bi[1:(n - 3L)] == 0L & ((bi[2:(n - 2L)] == 0L & bi[3:(n - 1L)] == 0L & bi[4:n] == 1L) | bi[4:n] == 255L))
-      for (k in 0:3) drop[j + k] <- TRUE
+    sp <- which(bi[1:m] == 0L & bi[2:(m + 1L)] == 0L & bi[3:(m + 2L)] == 0L & bi[4:(m + 3L)] == 1L &
+                bi[5:(m + 4L)] == 0L & bi[8:n] == 9L)
+    sp <- sp[!inraw[sp] & sp + 11L <= n]
+    stext <- vapply(sp, function(s) {
+      len <- bi[s + 9L] * 65536L + bi[s + 10L] * 256L + bi[s + 11L]
+      if (len <= 0L || s + 11L + len > n) return("")
+      x <- b[(s + 12L):(s + 11L + len)]
+      rawToChar(x[x >= as.raw(33L) & x <= as.raw(126L)])
+    }, "")
+    ep <- which(bi[1:m] == 0L & bi[2:(m + 1L)] == 0L & bi[3:(m + 2L)] %in% c(0L, 2L) & bi[4:(m + 3L)] == 4L &
+                bi[5:(m + 4L)] == 0L & bi[6:(m + 5L)] == 0L & bi[7:(m + 6L)] == 0L & bi[8:n] %in% c(0L, 1L))
+    ep <- ep[!hd[ep] & !inraw[ep]]
+    np <- which(bi[1:m] == 0L & bi[2:(m + 1L)] == 0L & bi[3:(m + 2L)] == 0L & bi[4:(m + 3L)] %in% c(247L, 249L, 250L))
+    np <- np[!hd[np] & !inraw[np]]
+    tp <- c(sp, ep, np)
+    tt <- c(stext, character(length(ep) + length(np)))[order(tp)]
+    drop <- hd
+    for (k in 0:3) drop[sp + k] <- TRUE
+    rq <- which(bi[1:(n - 3L)] == 0L & bi[4:n] == 255L)
+    rq <- rq[!hd[rq] & !inraw[rq]]
+    for (k in 0:3) drop[rq + k] <- TRUE
+    keep <- printable & !drop
+    if (!length(rq)) return(rawToChar(b[keep]))
+    idx <- bi[rq + 1L] * 256L + bi[rq + 2L]
+    ext <- which(idx == 0L & rq + 7L <= n)
+    for (k in ext) {
+      q <- rq[k]
+      idx[k] <- bi[q + 5L] * 65536L + bi[q + 6L] * 256L + bi[q + 7L]
+      drop[q + 4:7] <- TRUE
     }
-    rawToChar(b[bi >= 33L & bi <= 126L & !drop])
+    keep <- printable & !drop
+    idx[idx < 1L] <- NA_integer_
+    repl <- tt[idx]
+    repl[is.na(repl)] <- ""
+    kp <- which(keep)
+    pieces <- split(b[kp], factor(findInterval(kp, rq), levels = 0:length(rq)))
+    paste0(vapply(pieces, rawToChar, ""), c(repl, ""), collapse = "")
   }
   # The bytes of a reply if they may leave, NULL if not. serialize() calls
   # the hook once for each environment it writes whole (every one but global,

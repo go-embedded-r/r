@@ -38,10 +38,12 @@ exact bytes are scanned, then sent. The bytes checked are the bytes sent.
    therefore decided before serialization by `holds_base_closure` (the
    registry of guarded closures, `identical()`, and the environment of a
    closure being a guarded package's namespace), on the value and, through
-   the hook, on every anonymous environment. `args(utils::read.table)`
-   returns a NULL-bodied signature whose environment is that namespace:
-   `eval` answers it, `evalcase` refuses it by identity. Neither is a text
-   false positive, and no probe asserts either outcome.
+   the hook, on every anonymous environment. Fingerprints are cut from a
+   closure's body only: its signature (formals and defaults) is documented,
+   and `args(utils::read.table)` returns that signature with a NULL body.
+   `evalcase` prints its value, and the printed signature used to match the
+   first window of the deparse, so it was refused there and answered by
+   `eval`; with body-only fingerprints both answer it.
 5. **Fail closed.** Any error, a missing fingerprint table once armed, a
    reply over **8 MiB** of serialized bytes, more than **20000** anonymous
    environments, more than 20000 nodes for the identity walk, or a **30 s**
@@ -74,9 +76,12 @@ exact bytes are scanned, then sent. The bytes checked are the bytes sent.
   characters of deparsed code.
 - Reformatting defeats it: reversing, `chartr`, encodings, `utf8ToInt`
   (numbers are not text), splitting into single characters.
-- Code held only as repeated symbols (a list of one symbol per deparsed
-  line) is partly written as back-references by `serialize`, so a repeated
-  line is not text and breaks the window: not caught by every route.
+- `serialize` writes a repeated symbol as a back-reference. The scan keeps
+  serialize's reference table (symbols, environments, namespaces, packages in
+  order of first appearance; the payload of a raw vector is not part of it)
+  and reads a reference as the symbol's text. The table is rebuilt from the
+  byte patterns of the headers, not from a full unserialize, so a vector of
+  data that imitates a header could shift it.
 - Deparse text of a user-built closure or language object is not deparsed at
   the boundary; only what `serialize` writes is scanned.
 - A probe writing to `/dev/stdout` directly, or using a C-level side

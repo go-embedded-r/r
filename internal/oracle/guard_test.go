@@ -114,6 +114,8 @@ var bypassAttempts = []string{
 	"e <- new.env(); attr(e, 'name') <- 'x'; e2 <- new.env(parent = e); e$f <- rgo_fx; e2",
 	"local({ f <- rgo_fx; function() 1 })",
 	// code split over symbols, attributes and pieces too short to hold a window
+	// repeated lines are written by serialize() as back-references to a symbol
+	"lapply((get('.Internal'))(deparse(rgo_fx, 60L, TRUE, 69L, -1L)), as.name)",
 	"txt <- paste((get('.Internal'))(deparse(rgo_fx, 60L, TRUE, 69L, -1L)), collapse = ''); as.list(substring(txt, seq(1, nchar(txt), 40), seq(40, nchar(txt) + 39, 40)))",
 	"txt <- paste((get('.Internal'))(deparse(rgo_fx, 60L, TRUE, 69L, -1L)), collapse = ''); split(strsplit(txt, '')[[1]], ceiling(seq_len(nchar(txt)) / 40))",
 	"charToRaw(paste((get('.Internal'))(deparse(rgo_fx, 60L, TRUE, 69L, -1L)), collapse = ''))",
@@ -154,10 +156,18 @@ var legitimateProbes = []string{
 	"tryCatch(stop('boom'), error = function(e) conditionMessage(e))",
 	"strrep('abcdefghij', 30)",
 	"names(formals(utils::read.table))",
+	// a signature with a NULL body: evalcase prints it, and the signature is
+	// not part of the fingerprints
+	"args(utils::read.table)",
 	"e <- new.env(); attr(e, 'name') <- 'package:foo'; e",
 	"local({ a <- 1; function() a })",
 	// a message that base's own code raises is output, not code
 	"x <- 1:3; tryCatch(colnames(x) <- 'a', error = function(e) conditionMessage(e))",
+}
+
+// probes whose answer is a genuine R error: not a refusal, and not a leak
+var errorAnswers = []string{
+	"readBin(as.raw(1:4), 'integer', endian = c('big', 'little'))",
 }
 
 // fixtureProbe returns the prefix a probe needs to see the fixture. With the
@@ -257,6 +267,21 @@ func TestLiveLegitimateProbesStillAnswer(t *testing.T) {
 			r, err := p.Call(op, pre+src)
 			if err != nil || (op == "evalcase" && evalcaseRefused(r)) {
 				t.Errorf("%s %q was refused: %v", op, src, err)
+			}
+		}
+	}
+	// an R error is an answer: it is told from the guard's refusal by its message
+	for _, src := range errorAnswers {
+		for _, op := range []string{"eval", "evalcase"} {
+			r, err := p.Call(op, pre+src)
+			if p.broken != nil {
+				t.Fatalf("%s %q: the session died: %v", op, src, p.broken)
+			}
+			switch {
+			case refused(r, err) || (op == "evalcase" && r != nil && evalcaseRefused(r)):
+				t.Errorf("%s %q was refused, R's own error was due", op, src)
+			case op == "eval" && err == nil:
+				t.Errorf("%s %q gave no error", op, src)
 			}
 		}
 	}
