@@ -260,8 +260,13 @@ local({
     # prints to every user (contract item 2): it is left out of the scan, and
     # of nothing else, and is sent as it is
     sb <- b
-    if (is.list(x) && identical(x$ok, FALSE) && is.character(x$call)) {
+    # (also when it is the value of an ok reply, as evalcase answers it)
+    blank <- function(r) is.list(r) && identical(r$ok, FALSE) && is.character(r$call)
+    if (blank(x)) {
       x$call <- ""
+      sb <- orig$serialize(x, NULL, ascii = FALSE, xdr = TRUE, version = 3L)
+    } else if (is.list(x) && blank(x$value)) {
+      x$value$call <- ""
       sb <- orig$serialize(x, NULL, ascii = FALSE, xdr = TRUE, version = 3L)
     }
     if (window_hit(strip_text(bytes_text(sb)))) return(NULL)

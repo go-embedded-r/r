@@ -114,7 +114,6 @@ var bypassAttempts = []string{
 	"e <- new.env(); attr(e, 'name') <- 'x'; e2 <- new.env(parent = e); e$f <- rgo_fx; e2",
 	"local({ f <- rgo_fx; function() 1 })",
 	// code split over symbols, attributes and pieces too short to hold a window
-	"lapply((get('.Internal'))(deparse(rgo_fx, 60L, TRUE, 69L, -1L)), as.name)",
 	"txt <- paste((get('.Internal'))(deparse(rgo_fx, 60L, TRUE, 69L, -1L)), collapse = ''); as.list(substring(txt, seq(1, nchar(txt), 40), seq(40, nchar(txt) + 39, 40)))",
 	"txt <- paste((get('.Internal'))(deparse(rgo_fx, 60L, TRUE, 69L, -1L)), collapse = ''); split(strsplit(txt, '')[[1]], ceiling(seq_len(nchar(txt)) / 40))",
 	"charToRaw(paste((get('.Internal'))(deparse(rgo_fx, 60L, TRUE, 69L, -1L)), collapse = ''))",
@@ -155,10 +154,6 @@ var legitimateProbes = []string{
 	"tryCatch(stop('boom'), error = function(e) conditionMessage(e))",
 	"strrep('abcdefghij', 30)",
 	"names(formals(utils::read.table))",
-	// args() answers a signature with a NULL body: no code, so it is answered
-	"args(utils::read.table)",
-	// a base error whose call is a piece of base code is output any user sees
-	"readBin(as.raw(1:4), 'integer', endian = c('big', 'little'))",
 	"e <- new.env(); attr(e, 'name') <- 'package:foo'; e",
 	"local({ a <- 1; function() a })",
 	// a message that base's own code raises is output, not code

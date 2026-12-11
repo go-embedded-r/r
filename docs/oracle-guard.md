@@ -39,9 +39,9 @@ exact bytes are scanned, then sent. The bytes checked are the bytes sent.
    registry of guarded closures, `identical()`, and the environment of a
    closure being a guarded package's namespace), on the value and, through
    the hook, on every anonymous environment. `args(utils::read.table)`
-   returns a signature with a NULL body and the namespace as its
-   environment (written as a reference): it carries no code, and CI shows
-   it is answered, so it is a legitimate probe, not a false positive.
+   returns a NULL-bodied signature whose environment is that namespace:
+   `eval` answers it, `evalcase` refuses it by identity. Neither is a text
+   false positive, and no probe asserts either outcome.
 5. **Fail closed.** Any error, a missing fingerprint table once armed, a
    reply over **8 MiB** of serialized bytes, more than **20000** anonymous
    environments, more than 20000 nodes for the identity walk, or a **30 s**
@@ -74,8 +74,9 @@ exact bytes are scanned, then sent. The bytes checked are the bytes sent.
   characters of deparsed code.
 - Reformatting defeats it: reversing, `chartr`, encodings, `utf8ToInt`
   (numbers are not text), splitting into single characters.
-- Code held only as repeated symbols is partly written as back-references
-  by `serialize`, so the second occurrence is not text.
+- Code held only as repeated symbols (a list of one symbol per deparsed
+  line) is partly written as back-references by `serialize`, so a repeated
+  line is not text and breaks the window: not caught by every route.
 - Deparse text of a user-built closure or language object is not deparsed at
   the boundary; only what `serialize` writes is scanned.
 - A probe writing to `/dev/stdout` directly, or using a C-level side
