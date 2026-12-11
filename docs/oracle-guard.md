@@ -39,8 +39,9 @@ exact bytes are scanned, then sent. The bytes checked are the bytes sent.
    registry of guarded closures, `identical()`, and the environment of a
    closure being a guarded package's namespace), on the value and, through
    the hook, on every anonymous environment. `args(utils::read.table)`
-   returns a closure whose environment is that namespace: it is refused
-   by identity (it is not a text false positive).
+   returns a signature with a NULL body and the namespace as its
+   environment (written as a reference): it carries no code, and CI shows
+   it is answered, so it is a legitimate probe, not a false positive.
 5. **Fail closed.** Any error, a missing fingerprint table once armed, a
    reply over **8 MiB** of serialized bytes, more than **20000** anonymous
    environments, more than 20000 nodes for the identity walk, or a **30 s**

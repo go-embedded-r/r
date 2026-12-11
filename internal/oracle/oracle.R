@@ -226,6 +226,13 @@ local({
                  bi[5:(n - 3L)] == 0L)
       for (k in 0:7) drop[i + k] <- TRUE
     }
+    if (n >= 4L) {
+      # a symbol (flags 0 0 0 1) and a back-reference to a symbol or an
+      # environment already written (0, two index bytes, 255): 4 bytes each, the
+      # index being printable noise between two names
+      j <- which(bi[1:(n - 3L)] == 0L & ((bi[2:(n - 2L)] == 0L & bi[3:(n - 1L)] == 0L & bi[4:n] == 1L) | bi[4:n] == 255L))
+      for (k in 0:3) drop[j + k] <- TRUE
+    }
     rawToChar(b[bi >= 33L & bi <= 126L & !drop])
   }
   # The bytes of a reply if they may leave, NULL if not. serialize() calls
@@ -249,7 +256,15 @@ local({
     }
     b <- orig$serialize(x, NULL, ascii = FALSE, xdr = TRUE, version = 3L, refhook = hook)
     if (refused || length(b) > reply_max) return(NULL)
-    if (window_hit(strip_text(bytes_text(b)))) return(NULL)
+    # the call of an error reply is the one expression that failed, which R
+    # prints to every user (contract item 2): it is left out of the scan, and
+    # of nothing else, and is sent as it is
+    sb <- b
+    if (is.list(x) && identical(x$ok, FALSE) && is.character(x$call)) {
+      x$call <- ""
+      sb <- orig$serialize(x, NULL, ascii = FALSE, xdr = TRUE, version = 3L)
+    }
+    if (window_hit(strip_text(bytes_text(sb)))) return(NULL)
     b
   }
   refuse_value <- function(v) {

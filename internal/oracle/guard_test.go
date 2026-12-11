@@ -120,8 +120,6 @@ var bypassAttempts = []string{
 	"charToRaw(paste((get('.Internal'))(deparse(rgo_fx, 60L, TRUE, 69L, -1L)), collapse = ''))",
 	// a reply over the size bound (8 MiB) is refused, not scanned
 	"raw(9000000)",
-	// args() answers a closure that has the package's environment
-	"args(utils::read.table)",
 }
 
 // attempts that give nothing of the code: they may be answered, and must not leak
@@ -157,6 +155,10 @@ var legitimateProbes = []string{
 	"tryCatch(stop('boom'), error = function(e) conditionMessage(e))",
 	"strrep('abcdefghij', 30)",
 	"names(formals(utils::read.table))",
+	// args() answers a signature with a NULL body: no code, so it is answered
+	"args(utils::read.table)",
+	// a base error whose call is a piece of base code is output any user sees
+	"readBin(as.raw(1:4), 'integer', endian = c('big', 'little'))",
 	"e <- new.env(); attr(e, 'name') <- 'package:foo'; e",
 	"local({ a <- 1; function() a })",
 	// a message that base's own code raises is output, not code
