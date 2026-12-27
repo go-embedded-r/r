@@ -92,7 +92,12 @@ rewritten in v0.12.2 and `cmd/cleanroom` now checks every file of
   closures defined in the snippet. Limits: a base function copied with
   different formals is recognised only if its body is 100 serialized bytes or
   more; someone with an installed R can still read its sources, which is why
-  the rule is also procedural:
+  the rule is also procedural. Since v0.34.4 the guard does not depend on a
+  list of readers: every reply is also searched for the text of those
+  packages' code (fingerprints of 48 characters), so a reader nobody listed,
+  `dump` with a character name, `get(".Internal")` or `eval(parse(text = ...))`
+  is refused at the boundary. Contract, bypass corpus and known limits:
+  [docs/oracle-guard.md](docs/oracle-guard.md):
 - **A failed first draft becomes a Go native.** A baselib function whose
   first draft fails the gate is implemented as a Go native from the Rd page and
   the oracle, never reshaped in R; the failed first-draft score is recorded in
