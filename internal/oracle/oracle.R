@@ -92,6 +92,7 @@ local({
       (identical(b[[2L]], guard_call) || identical(b[[2L]], text_call) || identical(b[[2L]], deny_call))
   registry <- NULL  # built below, once the readers are wrapped (their bodies change)
   busy <- FALSE
+  own_text <- FALSE  # set for each request, see text_ops
   is_base_closure <- function(f) {
     if (!orig$is.function(f) || orig$is.primitive(f)) return(FALSE)
     env <- orig$environment(f)
@@ -316,7 +317,11 @@ local({
       NULL
     }
     b <- orig$serialize(x, NULL, ascii = FALSE, xdr = TRUE, version = 3L, refhook = hook)
-    if (refused || length(b) > reply_max) return(NULL)
+    if (refused) return(NULL)
+    # a reply made of the request's own text (see text_ops): its size follows
+    # the request's, and the tree of R's larger source files passes reply_max
+    if (own_text) return(b)
+    if (length(b) > reply_max) return(NULL)
     # the call of an error reply is the one expression that failed, which R
     # prints to every user (contract item 2): it is left out of the scan, and
     # of nothing else, and is sent as it is
@@ -344,7 +349,9 @@ local({
   }
   # the check prepended to a function: its supplied arguments are inspected
   guard_args <- function(env) {
-    if (busy) return(invisible())
+    # own_text: a text operation hands deparse() and print() what it parsed
+    # from its request, which can be larger than the walk's node budget
+    if (busy || own_text) return(invisible())
     # force the supplied arguments first, with the guard still armed: they are
     # promises, and the code in them (print(print(f))) must be checked too
     seen <- list()
@@ -738,12 +745,23 @@ local({
     banner = R.version.string
   ))
 
+  # The operations that only parse and write back the text of their request.
+  # While no other operation has run, R is as the oracle set it up and such a
+  # reply is made of the request's own text: it can hold nothing its sender
+  # does not have, so its bytes are not searched for code (a parser test
+  # deparses R's own source files). Any other operation may run code, which
+  # could redefine what these operations call: from the first one on, every
+  # reply of the session is searched again.
+  text_ops <- c("deparse", "deparse2", "parsedata", "tokens", "tree", "parseerror")
+
   repeat {
     n <- readBin(stdin_con, "integer", 1L, size = 4L, endian = "big")
     if (length(n) == 0L) break
     req <- unserialize(readBin(stdin_con, "raw", n))
     op <- req[[1L]]
     handler <- ops[[op]]
+    own_text <- op %in% text_ops
+    if (!own_text) text_ops <- character()
     if (is.null(handler)) {
       send(list(ok = FALSE, class = "oracleError",
                 message = paste0("unknown operation '", op, "'")))

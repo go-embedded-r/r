@@ -302,6 +302,45 @@ func TestLiveLegitimateProbesStillAnswer(t *testing.T) {
 	}
 }
 
+// A text operation writes back its request's own text, even when that text is
+// protected code, until some other operation has run in the session.
+func TestLiveTextOperationsAnswerTheirOwnText(t *testing.T) {
+	// protect runs the request's code, so it ends the exemption: to have
+	// protected text and a session that still has it, this test alone counts
+	// protect among the text operations
+	saved := script
+	t.Cleanup(func() { script = saved })
+	script = strings.Replace(saved, "text_ops <- c(", `text_ops <- c("protect", `, 1)
+	if script == saved {
+		t.Fatal("text_ops not found in the script")
+	}
+	p := live(t)
+	if r, err := p.Call("protect", fixtureSrc); err != nil {
+		t.Fatal(err, r)
+	}
+	ops := []string{"deparse", "deparse2", "parsedata"}
+	call := func(op string) (*Reply, error) {
+		if op == "deparse2" {
+			return p.Call(op, fixtureSrc, "default")
+		}
+		return p.Call(op, fixtureSrc)
+	}
+	for _, op := range ops {
+		if r, err := call(op); err != nil {
+			t.Errorf("%s of the request's own text: %v %v", op, err, r)
+		}
+	}
+	// any other operation, even one that fails, ends it for the session
+	if _, err := p.Eval("1"); err != nil {
+		t.Fatal(err)
+	}
+	for _, op := range ops {
+		if r, err := call(op); !refused(r, err) {
+			t.Errorf("%s was not refused after an eval: %v", op, err)
+		}
+	}
+}
+
 func TestLiveProtectIsOnlyEverAdditive(t *testing.T) {
 	p := live(t)
 	if r, err := p.Call("protect", "rgo_one <- function(a) a + 1"); err != nil {

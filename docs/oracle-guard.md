@@ -68,6 +68,15 @@ exact bytes are scanned, then sent. The bytes checked are the bytes sent.
   guarded package given as an argument, and so does every alias of one.
 - **The parse family refuses text that names `.Internal`**; the oracle's own
   operations use the unguarded parse.
+- **A session that only parses answers with its own text.** `deparse`,
+  `deparse2`, `parsedata`, `tokens`, `tree` and `parseerror` only parse the
+  text of their request and write it back. Until any other operation has run,
+  their reply holds nothing the sender does not have, and its bytes are not
+  searched for code, and the 8 MiB bound does not apply (the reply's size
+  follows the request's; the identity walk still applies):
+  `rparity corpus` deparses R's own source files, which it reads itself. Any
+  other operation may run code that redefines what these call, so from the
+  first one on every reply of the session is searched.
 - **`protect(source)` is a test-only, additive operation.**
   `internal/oracle/guard_test.go` runs the bypass attempts (list splits,
   symbols, probe-built and named environments, attributes, closure
