@@ -7,7 +7,7 @@ require (
 	github.com/go-ndarray/ndarray v0.47.0
 	github.com/go-numerics/integrate v0.5.4
 	github.com/go-numerics/optimize v0.16.2
-	github.com/go-numerics/special v0.23.2
+	github.com/go-numerics/special v0.23.3
 	github.com/go-statistics/stats v0.1.1
 	github.com/spf13/cobra v1.10.2
 )
