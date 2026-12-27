@@ -20,10 +20,16 @@ exact bytes are scanned, then sent. The bytes checked are the bytes sent.
    16 characters.
 2. **Scan.** The bytes are reduced the same way: serialization item headers
    (a NUL, the type byte, a NUL) are dropped and only bytes 33..126 are kept
-   (strings hold no NUL, so a dropped header never eats string text). The
-   result is refused when any 48-character window is a fingerprint. Every
-   string, symbol name, attribute, raw vector and language object that
-   `serialize` writes is therefore seen, wherever it hides.
+   (strings hold no NUL, so a dropped header never eats string text). On both
+   sides, backquotes and `attr(,"name")` headings are dropped too, so that
+   printed symbols match their deparsed text. The result is refused when any
+   48-character window is a fingerprint. The bytes are scanned twice: once
+   with symbol names and references read as text, and once with them left out,
+   so that attribute names lying between the pieces of a text do not break the
+   windows. Every string, symbol name, attribute, raw vector and language
+   object that `serialize` writes is therefore seen, wherever it hides. When
+   `evalcase` refuses a value, the output and warnings captured while
+   producing it are discarded with it.
 3. **Environments.** `serialize` writes the global, base and empty
    environments, namespaces and `package:*` environments as references, not
    contents. That is by design and is why they are safe: nothing of their
@@ -75,7 +81,8 @@ exact bytes are scanned, then sent. The bytes checked are the bytes sent.
 - A fragment is caught only if it carries about 63 consecutive reduced
   characters of deparsed code.
 - Reformatting defeats it: reversing, `chartr`, encodings, `utf8ToInt`
-  (numbers are not text), splitting into single characters.
+  (numbers are not text), splitting into single characters, or interleaving
+  short pieces with other string values.
 - `serialize` writes a repeated symbol as a back-reference. The scan keeps
   serialize's reference table (symbols, environments, namespaces, packages in
   order of first appearance; the payload of a raw vector is not part of it)

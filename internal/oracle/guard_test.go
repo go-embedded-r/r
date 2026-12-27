@@ -119,6 +119,9 @@ var bypassAttempts = []string{
 	"txt <- paste((get('.Internal'))(deparse(rgo_fx, 60L, TRUE, 69L, -1L)), collapse = ''); as.list(substring(txt, seq(1, nchar(txt), 40), seq(40, nchar(txt) + 39, 40)))",
 	"txt <- paste((get('.Internal'))(deparse(rgo_fx, 60L, TRUE, 69L, -1L)), collapse = ''); split(strsplit(txt, '')[[1]], ceiling(seq_len(nchar(txt)) / 40))",
 	"charToRaw(paste((get('.Internal'))(deparse(rgo_fx, 60L, TRUE, 69L, -1L)), collapse = ''))",
+	// printed by an earlier expression of a cell, whose value is harmless
+	"print(lapply((get('.Internal'))(deparse(rgo_fx, 60L, TRUE, 69L, -1L)), as.name)); 1",
+	"x <- 1; for (i in 1:30) attr(x, paste0('a', i)) <- (get('.Internal'))(deparse(rgo_fx, 60L, TRUE, 69L, -1L))[i]; print(x); 1",
 	// a reply over the size bound (8 MiB) is refused, not scanned
 	"raw(9000000)",
 }

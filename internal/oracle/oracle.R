@@ -147,13 +147,14 @@ local({
   hook_max <- 20000L
   scan_seconds <- 30
   # everything but the printable ASCII characters (white space, control and
-  # non-ASCII bytes), then quotes, backslashes and the [N] index prefixes of a
-  # printed vector, are dropped on both sides (the code's and the reply's), so
-  # that code printed as a character vector, one short line per element, still
-  # matches
+  # non-ASCII bytes), then quotes, backquotes, backslashes, the [N] index
+  # prefixes of a printed vector and the attr(,"name") headings of printed
+  # attributes, are dropped on both sides (the code's and the reply's), so
+  # that code printed as a character vector or as a list of symbols, one short
+  # line per element, still matches
   strip_text <- function(x) {
     s <- orig$gsub("[^!-~]+", "", orig$paste(x, collapse = ""), useBytes = TRUE)
-    orig$gsub("\\[+[0-9]+\\]+|[\"\\\\]", "", s, useBytes = TRUE)
+    orig$gsub("\\[+[0-9]+\\]+|attr\\(,[^()]*\\)|[\"\\\\`]", "", s, useBytes = TRUE)
   }
   windows <- function(s, step) {
     n <- orig$nchar(s)
@@ -226,7 +227,11 @@ local({
   # packages each take the next index; the payload of a raw vector is another
   # stream and is left out of it), and a reference is replaced by the text of
   # the symbol it names, so a name written once and repeated reads as text.
-  bytes_text <- function(b) {
+  # With nosym, the names of symbols and the references are left out instead,
+  # in raw payloads too: the names of attributes sit between their values, so
+  # code split over them is one run only without the names. A reply is scanned
+  # both ways.
+  bytes_text <- function(b, nosym = FALSE) {
     n <- length(b)
     bi <- as.integer(b)
     printable <- bi >= 33L & bi <= 126L
@@ -245,10 +250,16 @@ local({
     }
     sp <- which(bi[1:m] == 0L & bi[2:(m + 1L)] == 0L & bi[3:(m + 2L)] == 0L & bi[4:(m + 3L)] == 1L &
                 bi[5:(m + 4L)] == 0L & bi[8:n] == 9L)
-    sp <- sp[!inraw[sp] & sp + 11L <= n]
-    stext <- vapply(sp, function(s) {
+    # the length of a one-string vector (00 00 00 01, then its string) looks
+    # like a symbol: it lies inside the vector's header
+    sp <- sp[!hd[sp] & (nosym | !inraw[sp]) & sp + 11L <= n]
+    namelen <- function(s) {
       len <- bi[s + 9L] * 65536L + bi[s + 10L] * 256L + bi[s + 11L]
-      if (len <= 0L || s + 11L + len > n) return("")
+      if (s + 11L + len > n) 0L else len
+    }
+    stext <- vapply(sp, function(s) {
+      len <- namelen(s)
+      if (nosym || len <= 0L) return("")
       x <- b[(s + 12L):(s + 11L + len)]
       rawToChar(x[x >= as.raw(33L) & x <= as.raw(126L)])
     }, "")
@@ -262,10 +273,14 @@ local({
     drop <- hd
     for (k in 0:3) drop[sp + k] <- TRUE
     rq <- which(bi[1:(n - 3L)] == 0L & bi[4:n] == 255L)
-    rq <- rq[!hd[rq] & !inraw[rq]]
+    rq <- rq[!hd[rq] & (nosym | !inraw[rq])]
     for (k in 0:3) drop[rq + k] <- TRUE
+    if (nosym) for (s in sp) {
+      len <- namelen(s)
+      if (len > 0L) drop[(s + 12L):(s + 11L + len)] <- TRUE
+    }
     keep <- printable & !drop
-    if (!length(rq)) return(rawToChar(b[keep]))
+    if (nosym || !length(rq)) return(rawToChar(b[keep]))
     idx <- bi[rq + 1L] * 256L + bi[rq + 2L]
     ext <- which(idx == 0L & rq + 7L <= n)
     for (k in ext) {
@@ -315,7 +330,8 @@ local({
       x$value$call <- ""
       sb <- orig$serialize(x, NULL, ascii = FALSE, xdr = TRUE, version = 3L)
     }
-    if (window_hit(strip_text(bytes_text(sb)))) return(NULL)
+    for (nosym in c(FALSE, TRUE))
+      if (window_hit(strip_text(bytes_text(sb, nosym)))) return(NULL)
     b
   }
   refuse_value <- function(v) {
@@ -676,6 +692,11 @@ local({
       close(oc)
       close(ec)
       res$warnings <- warnings
+      # a refused cell gives nothing of what it printed before the refusal
+      if (identical(res$ok, FALSE) && identical(res$message, refusal)) {
+        res$output <- res$stderr <- ""
+        res$warnings <- character()
+      }
       guarded(res)
     },
     # sleep(seconds): for the timeout test.
